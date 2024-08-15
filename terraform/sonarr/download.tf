@@ -1,6 +1,7 @@
 resource "sonarr_download_client_qbittorrent" "qbittorrent" {
   name                       = "qBittorrent"
   host                       = "qbittorrent.entertainment.svc.cluster.local"
+  use_ssl                    = false
   port                       = 8080
   username                   = "admin"
   password                   = var.qbittorrent_password
