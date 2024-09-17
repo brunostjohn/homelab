@@ -45,7 +45,7 @@ resource "proxmox_virtual_environment_vm" "s3_k3s_master" {
   }
 
   memory {
-    dedicated = 16384
+    dedicated = 41876
   }
 
   network_device {
