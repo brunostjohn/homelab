@@ -14,7 +14,7 @@
 <AppCard
 	name="Immich"
 	description="Watch movies & shows, listen to music."
-	gradientColours={["#020b23", "#1f52aa", "#226e80"]}
+	gradientColours={["#ec7cb4", "#fb2b23", "#1bc34b"]}
 	href={`https://window.${domain}`}
 	class={className}
 	{notInList}

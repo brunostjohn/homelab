@@ -15,7 +15,7 @@
 	name="Vaultwarden"
 	description="Collect & download game console roms."
 	href="https://passwords.{domain}"
-	gradientColours={["#4200d0", "#7200df", "#ce00fb"]}
+	gradientColours={["#000000", "#333333", "#aaaaaa"]}
 	class={className}
 	{notInList}
 >
