@@ -12,9 +12,9 @@
 </script>
 
 <AppCard
-	name="Ollama"
+	name="Chat"
 	description="Talk to LLMs, run custom tools."
-	href="https://ollama.{domain}"
+	href="https://chat.{domain}"
 	gradientColours={["#053e64", "#05598a", "#047abb"]}
 	class={className}
 	{notInList}
