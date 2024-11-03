@@ -26,7 +26,7 @@
 >
 	{#snippet icon(className: string)}
 		<div
-			class="align-center jusitfy-center flex aspect-square items-center bg-white p-2 {className}"
+			class="align-center jusitfy-center flex aspect-square items-center bg-white p-1 {className}"
 		>
 			<TrueNASScaleIcon class="" />
 		</div>
