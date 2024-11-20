@@ -15,6 +15,12 @@ spec:
       containers:
         - name: bot-ig
           image: ghcr.io/wikidepia/instafix:main
+          command:
+            [
+              "/instafix",
+              "-video-proxy-addr",
+              "https://igcorsproxy.mattmaxx.ing",
+            ]
           imagePullPolicy: IfNotPresent
           resources:
             requests:
@@ -23,6 +29,14 @@ spec:
             limits:
               memory: "512Mi"
               cpu: "500m"
+          readinessProbe:
+            httpGet:
+              port: http
+              path: /
+          livenessProbe:
+            httpGet:
+              port: http
+              path: /
           ports:
             - containerPort: 3000
               protocol: TCP
