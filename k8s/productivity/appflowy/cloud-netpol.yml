@@ -43,6 +43,13 @@ spec:
     - to:
         - namespaceSelector:
             matchLabels:
+              kubernetes.io/metadata.name: databases
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: redis
+    - to:
+        - namespaceSelector:
+            matchLabels:
               kubernetes.io/metadata.name: productivity
         - podSelector:
             matchLabels:
