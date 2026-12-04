@@ -34,7 +34,7 @@ spec:
           sizeLimit: 40Gi
       initContainers:
       - name: data-init
-        image: ghcr.io/elie222/rakazo/app@sha256:0ede140417319081bf646c97768976aaf0643e07b8ca2970d43da789ecff3b82
+        image: ghcr.io/elie222/rakazo/app@sha256:4acf1b814c3026e12a296d122c5427f4c90560deed9361dce65a2f0f3f295217
         command:
         - sh
         - "-ec"
@@ -55,7 +55,7 @@ spec:
           mountPath: "/data"
       containers:
       - name: api
-        image: ghcr.io/elie222/rakazo/app@sha256:0ede140417319081bf646c97768976aaf0643e07b8ca2970d43da789ecff3b82
+        image: ghcr.io/elie222/rakazo/app@sha256:4acf1b814c3026e12a296d122c5427f4c90560deed9361dce65a2f0f3f295217
         imagePullPolicy: IfNotPresent
         workingDir: "/app/apps/api"
         securityContext:
