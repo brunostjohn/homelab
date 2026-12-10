@@ -1,4 +1,4 @@
-FROM node:22-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee
+FROM node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f
 LABEL org.opencontainers.image.source="https://github.com/brunostjohn/homelab"
 WORKDIR /app
 COPY package.json package-lock.json ./
