@@ -18,6 +18,7 @@ spec:
       automountServiceAccountToken: false
       nodeSelector:
         kubernetes.io/arch: amd64
+        homelab/avx2: "true"
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
