@@ -121,7 +121,7 @@ spec:
             - name: TZ
               value: Europe/Dublin
             - name: DB_HOSTNAME
-              value: postgres-core-rw-pooler.databases.svc.cluster.local
+              value: postgres-core-rw.databases.svc.cluster.local
             - name: DB_PORT
               value: "5432"
             - name: DB_DATABASE_NAME
