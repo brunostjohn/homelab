@@ -1,0 +1,367 @@
+# do-it-shitty (tidy.zefirsroyal.cloud) - Stateless nginx-unprivileged + Node 22 API backed by postgres-core (tidy_app)
+# Static frontend + API ConfigMaps (do-it-shitty-{nginx,root,assets,font-geist,font-geist-mono,api}) live in-cluster (not committed to git).
+---
+apiVersion: secrets.infisical.com/v1alpha1
+kind: InfisicalSecret
+metadata:
+  name: tidy-app-database
+  namespace: tools
+spec:
+  hostAPI: https://eu.infisical.com/api
+  resyncInterval: 300
+  authentication:
+    universalAuth:
+      credentialsRef:
+        secretName: infisical-core-auth
+        secretNamespace: security
+      secretsScope:
+        projectSlug: homelab-core-zff-f
+        envSlug: prod
+        secretsPath: /tools/do-it-shitty
+  managedKubeSecretReferences:
+    - secretName: tidy-app-database
+      secretNamespace: tools
+      creationPolicy: Owner
+---
+apiVersion: secrets.infisical.com/v1alpha1
+kind: InfisicalSecret
+metadata:
+  name: tidy-postgres-owner
+  namespace: tools
+spec:
+  hostAPI: https://eu.infisical.com/api
+  resyncInterval: 300
+  authentication:
+    universalAuth:
+      credentialsRef:
+        secretName: infisical-core-auth
+        secretNamespace: security
+      secretsScope:
+        projectSlug: homelab-core-zff-f
+        envSlug: prod
+        secretsPath: /tools/do-it-shitty-owner
+  managedKubeSecretReferences:
+    - secretName: tidy-postgres-owner
+      secretNamespace: tools
+      creationPolicy: Owner
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: do-it-shitty
+  namespace: tools
+  labels:
+    app.kubernetes.io/name: do-it-shitty
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: do-it-shitty
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: do-it-shitty
+    spec:
+      hostUsers: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: migrate-database
+          image: docker.io/library/node:22-alpine
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              DATABASE_URL="$(
+                node -e '
+                  const url = new URL("postgresql://localhost:5432/tidy_app");
+                  url.hostname = process.env.DB_HOST;
+                  url.username = process.env.DB_USERNAME;
+                  url.password = process.env.DB_PASSWORD;
+                  process.stdout.write(url.href);
+                '
+              )"
+              export DATABASE_URL
+              exec node /app/server.mjs --migrate-only
+          env:
+            - name: DB_HOST
+              value: postgres-core-rw.databases.svc.cluster.local
+            - name: DB_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: tidy-postgres-owner
+                  key: username
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: tidy-postgres-owner
+                  key: password
+            - name: MIGRATIONS_DIR
+              value: /app/migrations
+            - name: GRANTS_FILE
+              value: /app/grants.sql
+            - name: PGAPPNAME
+              value: tidy-app-migrations
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: api
+              mountPath: /app
+              readOnly: true
+      containers:
+        - name: web
+          image: docker.io/nginxinc/nginx-unprivileged:1.31.7-alpine
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: nginx-config
+              mountPath: /etc/nginx/conf.d/default.conf
+              subPath: default.conf
+              readOnly: true
+            - name: root
+              mountPath: /usr/share/nginx/html
+              readOnly: true
+            - name: assets
+              mountPath: /usr/share/nginx/html/assets
+              readOnly: true
+            - name: geist
+              mountPath: /usr/share/nginx/html/assets/_vinext_fonts/geist-8ac0455e797f
+              readOnly: true
+            - name: geist-mono
+              mountPath: /usr/share/nginx/html/assets/_vinext_fonts/geist-mono-00e989178794
+              readOnly: true
+        - name: api
+          image: docker.io/library/node:22-alpine
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              DATABASE_URL="$(
+                node -e '
+                  const url = new URL("postgresql://localhost:5432/tidy_app");
+                  url.hostname = process.env.DB_HOST;
+                  url.username = process.env.DB_USERNAME;
+                  url.password = process.env.DB_PASSWORD;
+                  process.stdout.write(url.href);
+                '
+              )"
+              export DATABASE_URL
+              exec node /app/server.mjs
+          ports:
+            - name: api
+              containerPort: 3000
+          env:
+            - name: PORT
+              value: "3000"
+            - name: HOST
+              value: 0.0.0.0
+            - name: DB_HOST
+              value: postgres-core-rw.databases.svc.cluster.local
+            - name: DB_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: tidy-app-database
+                  key: username
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: tidy-app-database
+                  key: password
+            - name: PGAPPNAME
+              value: tidy-app-api
+            - name: DEFAULT_TIMEZONE
+              value: Europe/Dublin
+            - name: TRUST_AUTHENTIK_HEADERS
+              value: "true"
+            - name: AUTHENTIK_ISSUER
+              value: https://auth.zefirsroyal.cloud
+            - name: INITIAL_HISTORY_AUTHENTIK_ISSUER
+              value: https://auth.zefirsroyal.cloud
+            - name: INITIAL_HISTORY_AUTHENTIK_SUBJECT
+              value: a24df3b1b8a9f48384e38884253e1b9780d83029fff6bed2b1ed47c966072501
+          readinessProbe:
+            tcpSocket:
+              port: api
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: api
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: api
+              mountPath: /app
+              readOnly: true
+      volumes:
+        - name: nginx-config
+          configMap:
+            name: do-it-shitty-nginx
+        - name: root
+          configMap:
+            name: do-it-shitty-root
+        - name: assets
+          configMap:
+            name: do-it-shitty-assets
+        - name: geist
+          configMap:
+            name: do-it-shitty-font-geist
+        - name: geist-mono
+          configMap:
+            name: do-it-shitty-font-geist-mono
+        - name: api
+          configMap:
+            name: do-it-shitty-api
+            items:
+              - {key: server.mjs, path: server.mjs}
+              - {key: 001_initial.sql, path: migrations/001_initial.sql}
+              - {key: 002_catalog_cleanup.sql, path: migrations/002_catalog_cleanup.sql}
+              - {key: 003_archive_pillow_protectors.sql, path: migrations/003_archive_pillow_protectors.sql}
+              - {key: 004_promote_fill_kettle.sql, path: migrations/004_promote_fill_kettle.sql}
+              - {key: 005_extend_task_frequencies.sql, path: migrations/005_extend_task_frequencies.sql}
+              - {key: 006_monthly_deep_catalog.sql, path: migrations/006_monthly_deep_catalog.sql}
+              - {key: 007_reconcile_catalog_order.sql, path: migrations/007_reconcile_catalog_order.sql}
+              - {key: 008_add_yearly_and_as_needed_frequencies.sql, path: migrations/008_add_yearly_and_as_needed_frequencies.sql}
+              - {key: 009_reconcile_catalog_and_tasks.sql, path: migrations/009_reconcile_catalog_and_tasks.sql}
+              - {key: 010_tracking_views_catalogue.sql, path: migrations/010_tracking_views_catalogue.sql}
+              - {key: 011_refine_task_catalogue.sql, path: migrations/011_refine_task_catalogue.sql}
+              - {key: 012_refine_cleaning_tasks.sql, path: migrations/012_refine_cleaning_tasks.sql}
+              - {key: 013_identify_vaegtyp_doormat.sql, path: migrations/013_identify_vaegtyp_doormat.sql}
+              - {key: 014_add_challenge_receipts.sql, path: migrations/014_add_challenge_receipts.sql}
+              - {key: 015_backfill_legacy_suggested_challenges.sql, path: migrations/015_backfill_legacy_suggested_challenges.sql}
+              - {key: 016_classify_rotation_wins.sql, path: migrations/016_classify_rotation_wins.sql}
+              - {key: 017_add_cat_feeder_and_outcome_copy.sql, path: migrations/017_add_cat_feeder_and_outcome_copy.sql}
+              - {key: 018_add_achievements.sql, path: migrations/018_add_achievements.sql}
+              - {key: 019_calibrate_floor_work_rewards.sql, path: migrations/019_calibrate_floor_work_rewards.sql}
+              - {key: 020_collective_victory_laps.sql, path: migrations/020_collective_victory_laps.sql}
+              - {key: 021_move_pantry_expiry_to_quarterly.sql, path: migrations/021_move_pantry_expiry_to_quarterly.sql}
+              - {key: 022_tracking_metrics_boundary.sql, path: migrations/022_tracking_metrics_boundary.sql}
+              - {key: 023_add_wash_clothes_load.sql, path: migrations/023_add_wash_clothes_load.sql}
+              - {key: 024_rename_wash_bedding.sql, path: migrations/024_rename_wash_bedding.sql}
+              - {key: 025_repeatable_occurrences_preferences.sql, path: migrations/025_repeatable_occurrences_preferences.sql}
+              - {key: 026_practical_grouping_catalogue.sql, path: migrations/026_practical_grouping_catalogue.sql}
+              - {key: 027_rank_remaining_repeatable_occurrences.sql, path: migrations/027_rank_remaining_repeatable_occurrences.sql}
+              - {key: 028_repeatable_load_unload_dishwasher.sql, path: migrations/028_repeatable_load_unload_dishwasher.sql}
+              - {key: 029_archive_tidy_maker_area.sql, path: migrations/029_archive_tidy_maker_area.sql}
+              - {key: 030_split_wash_clothes_loads.sql, path: migrations/030_split_wash_clothes_loads.sql}
+              - {key: 031_add_smart_home_maintenance.sql, path: migrations/031_add_smart_home_maintenance.sql}
+              - {key: 032_shorten_smart_home_maintenance_title.sql, path: migrations/032_shorten_smart_home_maintenance_title.sql}
+              - {key: 033_repeatable_laundry_finishing.sql, path: migrations/033_repeatable_laundry_finishing.sql}
+              - {key: 034_adjust_august_30_catalogue.sql, path: migrations/034_adjust_august_30_catalogue.sql}
+              - {key: 035_rebalance_reviewed_catalogue.sql, path: migrations/035_rebalance_reviewed_catalogue.sql}
+              - {key: 036_add_dust_bedroom_surfaces.sql, path: migrations/036_add_dust_bedroom_surfaces.sql}
+              - {key: grants.sql, path: grants.sql}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: do-it-shitty
+  namespace: tools
+spec:
+  selector:
+    app.kubernetes.io/name: do-it-shitty
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: do-it-shitty
+  namespace: tools
+spec:
+  parentRefs:
+    - name: internal-gateway
+      namespace: networking
+      sectionName: https-zefirsroyal
+  hostnames:
+    - "tidy.zefirsroyal.cloud"
+  rules:
+    - backendRefs:
+        - name: do-it-shitty
+          port: 80
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: do-it-shitty-zero-trust
+  namespace: tools
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: do-it-shitty
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: networking
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: databases
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP

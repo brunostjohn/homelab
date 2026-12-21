@@ -1,0 +1,464 @@
+# Buildbarn Bazel Cache Workloads (frontend LB 10.0.30.22:8980, scheduler, storage-local 80Gi, linux-worker)
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bazel-frontend
+  namespace: tools
+  labels:
+    app.kubernetes.io/name: bazel-frontend
+    app.kubernetes.io/part-of: bazel-cache
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bazel-frontend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: bazel-frontend
+        app.kubernetes.io/part-of: bazel-cache
+    spec:
+      hostUsers: false
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: frontend
+          image: ghcr.io/buildbarn/bb-storage:20261102T091443Z-ca3d8b4@sha256:fecab707a842ee1915f2eea06810a1eb2eacc876d498648c67ba32230717f212
+          args: ["/config/frontend.jsonnet"]
+          ports:
+            - name: grpc
+              containerPort: 8980
+            - name: diagnostics
+              containerPort: 9980
+          env:
+            - name: GOMEMLIMIT
+              value: 5GiB
+          resources:
+            requests:
+              cpu: 250m
+              memory: 1Gi
+            limits:
+              memory: 6Gi
+          readinessProbe:
+            httpGet: {path: /-/healthy, port: diagnostics}
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: {path: /-/healthy, port: diagnostics}
+            timeoutSeconds: 5
+            failureThreshold: 6
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: bazel-cache-config
+            items:
+              - {key: frontend.jsonnet, path: frontend.jsonnet}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bazel-frontend-lan
+  namespace: tools
+  annotations:
+    lbipam.cilium.io/ips: "10.0.30.22"
+spec:
+  type: LoadBalancer
+  selector:
+    app.kubernetes.io/name: bazel-frontend
+  ports:
+    - name: grpc
+      port: 8980
+      targetPort: grpc
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bazel-frontend-diagnostics
+  namespace: tools
+spec:
+  selector:
+    app.kubernetes.io/name: bazel-frontend
+  ports:
+    - name: diagnostics
+      port: 9980
+      targetPort: diagnostics
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bazel-scheduler
+  namespace: tools
+  labels:
+    app.kubernetes.io/name: bazel-scheduler
+    app.kubernetes.io/part-of: bazel-cache
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bazel-scheduler
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: bazel-scheduler
+        app.kubernetes.io/part-of: bazel-cache
+    spec:
+      hostUsers: false
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: scheduler
+          image: ghcr.io/buildbarn/bb-scheduler:20261102T094740Z-c9ba98c@sha256:50789bdae47ee83905c059f88adbf22c9253139883723f76fbed27def8b0c566
+          args: ["/config/scheduler.jsonnet"]
+          ports:
+            - name: client
+              containerPort: 8982
+            - name: worker
+              containerPort: 8983
+            - name: cluster-worker
+              containerPort: 8985
+            - name: diagnostics
+              containerPort: 9980
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          readinessProbe:
+            httpGet: {path: /-/healthy, port: diagnostics}
+          livenessProbe:
+            httpGet: {path: /-/healthy, port: diagnostics}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: bazel-cache-config
+            items:
+              - {key: scheduler.jsonnet, path: scheduler.jsonnet}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bazel-scheduler
+  namespace: tools
+spec:
+  selector:
+    app.kubernetes.io/name: bazel-scheduler
+  ports:
+    - name: client
+      port: 8982
+      targetPort: client
+    - name: cluster-worker
+      port: 8985
+      targetPort: cluster-worker
+    - name: diagnostics
+      port: 9980
+      targetPort: diagnostics
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bazel-scheduler-workers
+  namespace: tools
+  annotations:
+    lbipam.cilium.io/ips: "10.0.30.25"
+spec:
+  type: LoadBalancer
+  selector:
+    app.kubernetes.io/name: bazel-scheduler
+  ports:
+    - name: worker
+      port: 8983
+      targetPort: worker
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: bazel-storage-local
+  namespace: tools
+  labels:
+    app.kubernetes.io/name: bazel-storage
+    app.kubernetes.io/part-of: bazel-cache
+spec:
+  replicas: 1
+  serviceName: bazel-storage
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bazel-storage
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: bazel-storage
+        app.kubernetes.io/part-of: bazel-cache
+    spec:
+      hostUsers: false
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: layout
+          image: docker.io/library/busybox:1.38.0@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4
+          command: ["sh", "-c", "mkdir -p -m 0700 /storage/cs/persistent_state /storage/cms/persistent_state /storage/ac/persistent_state"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /storage
+      containers:
+        - name: storage
+          image: ghcr.io/buildbarn/bb-storage:20261102T091443Z-ca3d8b4@sha256:fecab707a842ee1915f2eea06810a1eb2eacc876d498648c67ba32230717f212
+          args: ["/config/storage.jsonnet"]
+          ports:
+            - name: grpc
+              containerPort: 8981
+            - name: diagnostics
+              containerPort: 9980
+          env:
+            - name: GOMEMLIMIT
+              value: 4GiB
+          resources:
+            requests:
+              cpu: 250m
+              memory: 1Gi
+            limits:
+              memory: 8Gi
+          startupProbe:
+            httpGet: {path: /-/healthy, port: diagnostics}
+            failureThreshold: 60
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: {path: /-/healthy, port: diagnostics}
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: {path: /-/healthy, port: diagnostics}
+            timeoutSeconds: 5
+            failureThreshold: 6
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+            - name: data
+              mountPath: /storage
+      volumes:
+        - name: config
+          configMap:
+            name: bazel-cache-storage-config
+            items:
+              - {key: storage.jsonnet, path: storage.jsonnet}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: local-path
+        resources:
+          requests:
+            storage: 80Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bazel-storage
+  namespace: tools
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: bazel-storage
+  ports:
+    - name: grpc
+      port: 8981
+      targetPort: grpc
+    - name: diagnostics
+      port: 9980
+      targetPort: diagnostics
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bazel-linux-worker
+  namespace: tools
+  labels:
+    app.kubernetes.io/name: bazel-linux-worker
+    app.kubernetes.io/part-of: bazel-cache
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bazel-linux-worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: bazel-linux-worker
+        app.kubernetes.io/part-of: bazel-cache
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: bazel-linux-worker
+      initContainers:
+        - name: bb-runner-installer
+          image: ghcr.io/buildbarn/bb-runner-installer:20261102T094740Z-c9ba98c@sha256:3242e966d6de8a8d514db34e9e741b08f242200f23ad6094295915906acc26d5
+          volumeMounts:
+            - name: bb
+              mountPath: /bb/
+        - name: volume-init
+          image: docker.io/library/busybox:1.38.0@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4
+          command: ["sh", "-c", "mkdir -pm 0777 /worker/build && mkdir -pm 0700 /worker/cache && chmod 0777 /worker"]
+          volumeMounts:
+            - name: worker
+              mountPath: /worker
+      containers:
+        - name: worker
+          image: ghcr.io/buildbarn/bb-worker:20261102T094740Z-c9ba98c@sha256:ba07db89d5cd6ae750497a38037abe127426c771a55c8a3da48c4205b929a32a
+          args: ["/config/worker.jsonnet"]
+          env:
+            - name: NODE_NAME
+              valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
+            - name: POD_NAME
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+          ports:
+            - name: diagnostics
+              containerPort: 9980
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 2Gi
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+            - name: worker
+              mountPath: /worker
+        - name: runner
+          image: docker.io/library/buildpack-deps:bookworm@sha256:f53cd4c58cdb96a467b98696cd510a949ef4ccd7d23e07b75107de754773007a
+          command: ["/bb/bb_runner", "/config/runner.jsonnet"]
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              memory: 8Gi
+          securityContext:
+            runAsUser: 65534
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+            - name: worker
+              mountPath: /worker
+            - name: bb
+              mountPath: /bb
+              readOnly: true
+      volumes:
+        - name: bb
+          emptyDir: {}
+        - name: config
+          configMap:
+            name: bazel-cache-linux-worker
+        - name: worker
+          emptyDir:
+            sizeLimit: 24Gi
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: bazel-cache-zero-trust
+  namespace: tools
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/part-of: bazel-cache
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/part-of: bazel-cache
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: monitoring
+    - fromEntities:
+        - world
+        - remote-node
+        - host
+      toPorts:
+        - ports:
+            - port: "8980"
+              protocol: TCP
+            - port: "8983"
+              protocol: TCP
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/part-of: bazel-cache

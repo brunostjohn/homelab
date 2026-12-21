@@ -1,0 +1,389 @@
+# BoardRipper (rootless UID 65532, hostUsers:false, piraeus-ha PVCs, RO NFS library, daily xzz-sync CronJob)
+# NOTE: Authentik SecurityPolicy protects / while exact OAuth/MCP discovery routes remain direct for machine clients.
+---
+apiVersion: secrets.infisical.com/v1alpha1
+kind: InfisicalSecret
+metadata:
+  name: boardripper-xzz-secrets
+  namespace: tools
+spec:
+  hostAPI: https://eu.infisical.com/api
+  resyncInterval: 300
+  authentication:
+    universalAuth:
+      credentialsRef:
+        secretName: infisical-core-auth
+        secretNamespace: security
+      secretsScope:
+        projectSlug: homelab-core-zff-f
+        envSlug: prod
+        secretsPath: /tools/boardripper
+  managedKubeSecretReferences:
+    - secretName: boardripper-xzz-secrets
+      secretNamespace: tools
+      creationPolicy: Owner
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: boardripper-data
+  namespace: tools
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: piraeus-ha
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: boardripper-xzz-sync-state
+  namespace: tools
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: piraeus-ha
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: boardripper
+  namespace: tools
+  labels:
+    app.kubernetes.io/name: boardripper
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: boardripper
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: boardripper
+    spec:
+      hostUsers: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: prepare-uploads
+          image: docker.io/library/busybox:1.38.0
+          command: ["mkdir", "-p", "/data/incoming"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 32Mi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      containers:
+        - name: boardripper
+          image: ghcr.io/alexeyinwerp/boardripper:v0.53.0@sha256:929a66d60e43ea89c8cb169c14d6d45c7d11fd88772fb2cf7ed908a65abb88b9
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: DATA_DIR
+              value: /data
+            - name: LIBRARY_DIR
+              value: /library
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              memory: 2Gi
+          startupProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 5
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: library
+              mountPath: /library/Repair Schematics
+              readOnly: true
+            - name: data
+              mountPath: /library/incoming
+              subPath: incoming
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: boardripper-data
+        - name: library
+          nfs:
+            server: 10.0.3.1
+            path: /mnt/jabberwock/shares/global/Repair Schematics
+            readOnly: true
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: boardripper-xzz-sync
+  namespace: tools
+spec:
+  schedule: "0 4 * * *"
+  timeZone: Europe/Dublin
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 10800
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  suspend: false
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 21600
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: boardripper-xzz-sync
+        spec:
+          hostUsers: false
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            fsGroup: 65532
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: sync
+              image: docker.io/library/python:3.15-alpine@sha256:0f9552bb28711333da16915ec146f5e6bb44a7fdac9ced15dc17c2e0206346dd
+              command: ["python", "-u", "/scripts/xzz_sync.py"]
+              args:
+                - --apply
+                - --max-checks
+                - "200000"
+                - --max-files
+                - "200000"
+                - --max-seconds
+                - "19800"
+                - --max-bytes
+                - "53687091200"
+                - --rate
+                - "2097152"
+              env:
+                - name: PYTHONDONTWRITEBYTECODE
+                  value: "1"
+                - name: XZZ_BASE_URL
+                  value: https://xzzcopyparty.slimeinacloak.com/
+                - name: XZZ_LIBRARY_ROOT
+                  value: /library/XZZ 2025
+                - name: XZZ_STATE_DIR
+                  value: /state
+                - name: USERNAME
+                  valueFrom:
+                    secretKeyRef:
+                      name: boardripper-xzz-secrets
+                      key: USERNAME
+                - name: PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: boardripper-xzz-secrets
+                      key: PASSWORD
+                - name: BOARDRIPPER_URL
+                  value: http://boardripper.tools.svc.cluster.local:8080/api/databank/scan
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 256Mi
+                limits:
+                  memory: 1Gi
+              volumeMounts:
+                - name: script
+                  mountPath: /scripts
+                  readOnly: true
+                - name: state
+                  mountPath: /state
+                - name: library
+                  mountPath: /library
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: script
+              configMap:
+                name: boardripper-xzz-sync-script
+            - name: state
+              persistentVolumeClaim:
+                claimName: boardripper-xzz-sync-state
+            - name: library
+              nfs:
+                server: 10.0.3.1
+                path: /mnt/jabberwock/shares/global/Repair Schematics
+                readOnly: false
+            - name: tmp
+              emptyDir:
+                sizeLimit: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: boardripper
+  namespace: tools
+spec:
+  selector:
+    app.kubernetes.io/name: boardripper
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: boardripper
+  namespace: tools
+spec:
+  parentRefs:
+    - name: internal-gateway
+      namespace: networking
+      sectionName: https-zefirsroyal
+  hostnames:
+    - "boards.zefirsroyal.cloud"
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: boardripper
+          port: 8080
+---
+# Exact unauthenticated OAuth/MCP machine routes (NEVER change to /api/mcp PathPrefix!)
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: boardripper-mcp
+  namespace: tools
+spec:
+  parentRefs:
+    - name: internal-gateway
+      namespace: networking
+      sectionName: https-zefirsroyal
+  hostnames:
+    - "boards.zefirsroyal.cloud"
+  rules:
+    - matches:
+        - path: {type: Exact, value: /api/mcp}
+        - path: {type: Exact, value: /api/mcp/}
+        - path: {type: Exact, value: /.well-known/oauth-protected-resource}
+        - path: {type: Exact, value: /.well-known/oauth-authorization-server}
+        - path: {type: Exact, value: /api/mcp/oauth/register}
+        - path: {type: Exact, value: /api/mcp/oauth/token}
+        - path: {type: Exact, value: /api/mcp/oauth/jwks}
+      backendRefs:
+        - name: boardripper
+          port: 8080
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: boardripper-zero-trust
+  namespace: tools
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: boardripper
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: networking
+        - matchLabels:
+            app.kubernetes.io/name: boardripper-xzz-sync
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: boardripper-xzz-sync-zero-trust
+  namespace: tools
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: boardripper-xzz-sync
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: boardripper
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    - toEntities:
+        - world
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP

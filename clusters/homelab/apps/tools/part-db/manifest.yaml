@@ -1,0 +1,201 @@
+# Part-DB (piraeus-ha attachments + postgres-core PG 18 + SAML Authentik)
+---
+apiVersion: secrets.infisical.com/v1alpha1
+kind: InfisicalSecret
+metadata:
+  name: part-db-secrets
+  namespace: tools
+spec:
+  hostAPI: https://eu.infisical.com/api
+  resyncInterval: 120
+  authentication:
+    universalAuth:
+      credentialsRef:
+        secretName: infisical-core-auth
+        secretNamespace: security
+      secretsScope:
+        projectSlug: homelab-core-zff-f
+        envSlug: prod
+        secretsPath: /tools/part-db
+  managedKubeSecretReferences:
+    - secretName: part-db-secrets
+      secretNamespace: tools
+      creationPolicy: Owner
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: part-db-data
+  namespace: tools
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: piraeus-ha
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: part-db
+  namespace: tools
+  labels:
+    app.kubernetes.io/name: part-db
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: part-db
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: part-db
+    spec:
+      hostUsers: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 33
+        runAsGroup: 33
+        fsGroup: 33
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: part-db
+          image: docker.io/jbtronics/part-db1:v2.20.7
+          ports:
+            - name: http
+              containerPort: 80
+          env:
+            - name: ALLOW_ATTACHMENT_DOWNLOADS
+              value: "1"
+            - name: APP_ENV
+              value: "docker"
+            - name: BASE_CURRENCY
+              value: "EUR"
+            - name: CHECK_FOR_UPDATES
+              value: "0"
+            - name: DEFAULT_LANG
+              value: "en"
+            - name: DEFAULT_TIMEZONE
+              value: "Europe/Dublin"
+            - name: EMAIL_SENDER_EMAIL
+              value: "noreply@zefirsroyal.cloud"
+            - name: EMAIL_SENDER_NAME
+              value: "Zefir's Parts Collection"
+            - name: INSTANCE_NAME
+              value: "Zefir's Parts Collection"
+            - name: MAX_ATTACHMENT_FILE_SIZE
+              value: "100M"
+            - name: SAML_BEHIND_PROXY
+              value: "1"
+            - name: SAML_ENABLED
+              value: "1"
+            - name: SAML_UPDATE_GROUP_ON_LOGIN
+              value: "1"
+            - name: TRUSTED_PROXIES
+              value: "127.0.0.0/8,::1,10.0.0.0/8"
+          envFrom:
+            - secretRef:
+                name: part-db-secrets
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+              add: ["NET_BIND_SERVICE"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 192Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: data
+              mountPath: /var/www/html/var/db
+              subPath: db
+            - name: data
+              mountPath: /var/www/html/uploads
+              subPath: uploads
+            - name: data
+              mountPath: /var/www/html/public/media
+              subPath: media
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: part-db-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: part-db
+  namespace: tools
+spec:
+  selector:
+    app.kubernetes.io/name: part-db
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: part-db
+  namespace: tools
+spec:
+  parentRefs:
+    - name: internal-gateway
+      namespace: networking
+      sectionName: https-zefirsroyal
+  hostnames:
+    - "parts.zefirsroyal.cloud"
+  rules:
+    - backendRefs:
+        - name: part-db
+          port: 80
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: part-db-zero-trust
+  namespace: tools
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: part-db
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: networking
+      toPorts:
+        - ports:
+            - port: "80"
+              protocol: TCP
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: databases
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: identity
+      toPorts:
+        - ports:
+            - port: "9000"
+              protocol: TCP

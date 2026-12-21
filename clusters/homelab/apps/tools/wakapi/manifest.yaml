@@ -1,0 +1,203 @@
+# Wakapi (100% Stateless, ZERO PVCs! Backed by postgres-core PG 18 + Authentik headers)
+---
+apiVersion: secrets.infisical.com/v1alpha1
+kind: InfisicalSecret
+metadata:
+  name: wakapi-secrets
+  namespace: tools
+spec:
+  hostAPI: https://eu.infisical.com/api
+  resyncInterval: 120
+  authentication:
+    universalAuth:
+      credentialsRef:
+        secretName: infisical-core-auth
+        secretNamespace: security
+      secretsScope:
+        projectSlug: homelab-core-zff-f
+        envSlug: prod
+        secretsPath: /tools/wakapi
+  managedKubeSecretReferences:
+    - secretName: wakapi-secrets
+      secretNamespace: tools
+      creationPolicy: Owner
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wakapi
+  namespace: tools
+  labels:
+    app.kubernetes.io/name: wakapi
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: wakapi
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: wakapi
+    spec:
+      hostUsers: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: wakapi
+          image: ghcr.io/muety/wakapi:2.18.2
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            - name: ENVIRONMENT
+              value: "production"
+            - name: WAKAPI_ALLOW_SIGNUP
+              value: "false"
+            - name: WAKAPI_DB_TYPE
+              value: "postgres"
+            - name: WAKAPI_DB_HOST
+              value: "postgres-core-rw-pooler.databases.svc.cluster.local"
+            - name: WAKAPI_DB_PORT
+              value: "5432"
+            - name: WAKAPI_DB_NAME
+              value: "wakapi"
+            - name: WAKAPI_DB_USER
+              value: "wakapi"
+            - name: WAKAPI_DB_SSL
+              value: "false"
+            - name: WAKAPI_DB_MAX_CONNECTIONS
+              value: "4"
+            - name: WAKAPI_DISABLE_FRONTPAGE
+              value: "true"
+            - name: WAKAPI_EXPOSE_METRICS
+              value: "true"
+            - name: WAKAPI_LISTEN_IPV4
+              value: "0.0.0.0"
+            - name: WAKAPI_PORT
+              value: "3000"
+            - name: WAKAPI_TRUSTED_HEADER_AUTH
+              value: "true"
+            - name: WAKAPI_TRUSTED_HEADER_AUTH_KEY
+              value: "X-Authentik-username"
+            - name: WAKAPI_TRUST_REVERSE_PROXY_IPS
+              value: "10.244.0.0/16,10.96.0.0/16"
+            - name: WAKAPI_MAIL_ENABLED
+              value: "true"
+            - name: WAKAPI_MAIL_PROVIDER
+              value: "smtp"
+          envFrom:
+            - secretRef:
+                name: wakapi-secrets
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: data
+          emptyDir:
+            sizeLimit: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: wakapi
+  namespace: tools
+spec:
+  selector:
+    app.kubernetes.io/name: wakapi
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: wakapi
+  namespace: tools
+spec:
+  parentRefs:
+    - name: internal-gateway
+      namespace: networking
+      sectionName: https-zefirsroyal
+  hostnames:
+    - "wakapi.zefirsroyal.cloud"
+  rules:
+    - backendRefs:
+        - name: wakapi
+          port: 3000
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: wakapi-zero-trust
+  namespace: tools
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: wakapi
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: networking
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: monitoring
+      toPorts:
+        - ports:
+            - port: "3000"
+              protocol: TCP
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: databases
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
+    - toEntities:
+        - world
+      toPorts:
+        - ports:
+            - port: "587"
+              protocol: TCP
+            - port: "465"
+              protocol: TCP
