@@ -62,6 +62,21 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
+      initContainers:
+        - name: fix-run-perms
+          image: docker.io/library/busybox:1.37
+          command: ["sh", "-c", "chown 568:568 /run && chmod 0755 /run"]
+          securityContext:
+            runAsNonRoot: false
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+              add: ["CHOWN", "FOWNER"]
+          volumeMounts:
+            - name: run
+              mountPath: /run
       containers:
         - name: manyfold
           image: ghcr.io/manyfold3d/manyfold:0.139.0
