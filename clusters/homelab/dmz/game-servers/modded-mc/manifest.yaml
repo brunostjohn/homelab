@@ -172,13 +172,13 @@ spec:
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
-        runAsUser: 1000
-        runAsGroup: 1000
+        runAsUser: 101
+        runAsGroup: 101
         seccompProfile:
           type: RuntimeDefault
       containers:
         - name: modded-mc-webserver
-          image: docker.io/library/caddy:2.10.2-alpine
+          image: docker.io/nginxinc/nginx-unprivileged:1.31.7-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
           ports:
             - name: http
               containerPort: 8080
@@ -196,15 +196,11 @@ spec:
               memory: 128Mi
           volumeMounts:
             - name: webserver-config
-              mountPath: /etc/caddy/Caddyfile
-              subPath: Caddyfile
-              readOnly: true
-            - name: webserver-config
-              mountPath: /data/index.html
+              mountPath: /usr/share/nginx/html/index.html
               subPath: index.html
               readOnly: true
             - name: tmp
-              mountPath: /config
+              mountPath: /var/cache/nginx
             - name: data-tmp
               mountPath: /tmp
       volumes:
