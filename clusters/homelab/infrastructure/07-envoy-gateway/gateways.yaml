@@ -103,6 +103,17 @@ spec:
       allowedRoutes:
         namespaces:
           from: All
+    - name: https-zefirsroyal-apex
+      protocol: HTTPS
+      port: 443
+      hostname: "zefirsroyal.cloud"
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: zefirsroyal-wildcard-tls
+      allowedRoutes:
+        namespaces:
+          from: All
     - name: https-zefirsroyal
       protocol: HTTPS
       port: 443
