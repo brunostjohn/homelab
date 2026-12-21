@@ -13,5 +13,7 @@ operator:
   configAuditScannerEnabled: true
   exposedSecretScannerEnabled: true
   rbacAssessmentScannerEnabled: true
+  infraAssessmentScannerEnabled: false
+  clusterComplianceEnabled: false
 serviceMonitor:
   enabled: false
