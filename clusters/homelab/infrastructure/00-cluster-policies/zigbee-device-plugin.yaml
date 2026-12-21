@@ -19,7 +19,7 @@ spec:
       priorityClassName: system-node-critical
       containers:
         - name: generic-device-plugin
-          image: ghcr.io/squat/generic-device-plugin:v0.1.3
+          image: ghcr.io/squat/generic-device-plugin:amd64-f6866e5c7c2d183f4bb37716f77884ab863f640d
           args:
             - --device
             - '{"name": "zigbee", "groups": [{"paths": [{"path": "/dev/zigbee"}]}]}'
