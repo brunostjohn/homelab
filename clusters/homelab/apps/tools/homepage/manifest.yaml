@@ -80,7 +80,7 @@ spec:
               memory: 1Gi
           readinessProbe:
             httpGet:
-              path: /api/healthcheck
+              path: /
               port: http
             initialDelaySeconds: 10
             periodSeconds: 15
