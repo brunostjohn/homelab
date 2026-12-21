@@ -8,4 +8,5 @@ helmCharts:
     version: 1.106.6
     releaseName: tailscale-operator
     namespace: networking
+    includeCRDs: true
     valuesFile: values.yaml

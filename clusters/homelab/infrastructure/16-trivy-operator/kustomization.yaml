@@ -8,4 +8,5 @@ helmCharts:
     version: 0.39.0
     releaseName: trivy-operator
     namespace: security
+    includeCRDs: true
     valuesFile: values.yaml

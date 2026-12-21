@@ -8,6 +8,7 @@ helmCharts:
     version: 1.8.0
     releaseName: tetragon
     namespace: security
+    includeCRDs: true
     valuesFile: values.yaml
 
 resources:

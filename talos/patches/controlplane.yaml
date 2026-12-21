@@ -1,6 +1,13 @@
 # Control-plane hardening (t1, t2, t3): Piraeus DRBD9, VLAN 50 source routing, API audit logging, allow workload scheduling
 ---
 machine:
+  features:
+    kubernetesTalosAPIAccess:
+      enabled: true
+      allowedRoles:
+        - os:etcd:backup
+      allowedKubernetesNamespaces:
+        - gitops
   kernel:
     modules:
       - name: drbd
