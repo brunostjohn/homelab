@@ -4,3 +4,5 @@ kind: Kustomization
 resources:
   - admission-policies.yaml
   - priority-classes.yaml
+  - zigbee-device-plugin.yaml
+  - https://raw.githubusercontent.com/alex1989hu/kubelet-serving-cert-approver/v0.10.2/deploy/standalone-install.yaml

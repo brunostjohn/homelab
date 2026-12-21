@@ -55,10 +55,6 @@ kind: KubeFlannelCNIConfig
 $patch: delete
 ---
 apiVersion: v1alpha1
-kind: KubeProxyConfig
-$patch: delete
----
-apiVersion: v1alpha1
 kind: KubeNetworkConfig
 dnsDomain: cluster.local
 podSubnets:

@@ -1,0 +1,45 @@
+# Dynamic Zigbee USB device plugin (~15 MiB) — replaces heavy Akri!
+# Automatically advertises squat.ai/zigbee on whichever node (t1/t2/t3/t4) has /dev/zigbee plugged in!
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: generic-device-plugin
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/name: generic-device-plugin
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: generic-device-plugin
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: generic-device-plugin
+    spec:
+      priorityClassName: system-node-critical
+      containers:
+        - name: generic-device-plugin
+          image: ghcr.io/squat/generic-device-plugin:v0.1.3
+          args:
+            - --device
+            - '{"name": "zigbee", "groups": [{"paths": [{"path": "/dev/zigbee"}]}]}'
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          securityContext:
+            privileged: true
+          volumeMounts:
+            - name: device-plugin
+              mountPath: /var/lib/kubelet/device-plugins
+            - name: dev
+              mountPath: /dev
+      volumes:
+        - name: device-plugin
+          hostPath:
+            path: /var/lib/kubelet/device-plugins
+        - name: dev
+          hostPath:
+            path: /dev

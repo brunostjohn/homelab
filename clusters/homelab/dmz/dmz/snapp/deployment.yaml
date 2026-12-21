@@ -1,0 +1,79 @@
+# Hardened 100% Stateless Snapp URL Shortener (ZERO PVCs! Isolated postgres-dmz)
+# Sandboxed under gVisor + Linux User Namespaces (hostUsers: false)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: snapp
+  namespace: dmz
+  labels:
+    app.kubernetes.io/name: snapp
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: snapp
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: snapp
+    spec:
+      runtimeClassName: gvisor
+      hostUsers: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: snapp
+          image: docker.io/uraniadev/snapp:0.8.7.5
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            - name: DATABASE_PROVIDER
+              value: "postgres"
+            - name: ORIGIN
+              value: "https://slightlysus.link"
+            - name: PUBLIC_URL
+              value: "https://slightlysus.link"
+          envFrom:
+            - secretRef:
+                name: snapp-secrets
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 25m
+              memory: 128Mi
+            limits:
+              memory: 384Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
