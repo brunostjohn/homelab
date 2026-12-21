@@ -90,3 +90,16 @@ spec:
           $patch: delete
         - name: systemd-bus-socket
           $patch: delete
+        # Talos /etc is read-only; redirect LVM config/archive/backup hostPaths under writable /var
+        - name: etc-lvm
+          hostPath:
+            path: /var/etc/lvm
+            type: DirectoryOrCreate
+        - name: etc-lvm-archive
+          hostPath:
+            path: /var/etc/lvm/archive
+            type: DirectoryOrCreate
+        - name: etc-lvm-backup
+          hostPath:
+            path: /var/etc/lvm/backup
+            type: DirectoryOrCreate
