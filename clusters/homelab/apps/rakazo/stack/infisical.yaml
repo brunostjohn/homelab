@@ -1,0 +1,23 @@
+apiVersion: secrets.infisical.com/v1alpha1
+kind: InfisicalSecret
+metadata:
+  name: rakazo
+  namespace: rakazo
+  annotations:
+    argocd.argoproj.io/sync-wave: "-4"
+spec:
+  hostAPI: https://eu.infisical.com/api
+  resyncInterval: 300
+  authentication:
+    universalAuth:
+      credentialsRef:
+        secretName: infisical-core-auth
+        secretNamespace: security
+      secretsScope:
+        projectSlug: homelab-core-zff-f
+        envSlug: prod
+        secretsPath: /rakazo/app
+  managedKubeSecretReferences:
+    - secretName: rakazo
+      secretNamespace: rakazo
+      creationPolicy: Owner

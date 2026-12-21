@@ -1,0 +1,337 @@
+# Karakeep / Hoarder (marks.zefirsroyal.cloud, piraeus-ha SQLite + Meilisearch, SeaweedFS S3 karakeep-assets)
+---
+apiVersion: secrets.infisical.com/v1alpha1
+kind: InfisicalSecret
+metadata:
+  name: karakeep-secrets
+  namespace: personal
+spec:
+  hostAPI: https://eu.infisical.com/api
+  resyncInterval: 300
+  authentication:
+    universalAuth:
+      credentialsRef:
+        secretName: infisical-core-auth
+        secretNamespace: security
+      secretsScope:
+        projectSlug: homelab-core-zff-f
+        envSlug: prod
+        secretsPath: /personal/karakeep
+  managedKubeSecretReferences:
+    - secretName: karakeep-secrets
+      secretNamespace: personal
+      creationPolicy: Owner
+---
+apiVersion: secrets.infisical.com/v1alpha1
+kind: InfisicalSecret
+metadata:
+  name: karakeep-s3
+  namespace: personal
+spec:
+  hostAPI: https://eu.infisical.com/api
+  resyncInterval: 300
+  authentication:
+    universalAuth:
+      credentialsRef:
+        secretName: infisical-core-auth
+        secretNamespace: security
+      secretsScope:
+        projectSlug: homelab-core-zff-f
+        envSlug: prod
+        secretsPath: /personal/karakeep-s3
+  managedKubeSecretReferences:
+    - secretName: karakeep-s3
+      secretNamespace: personal
+      creationPolicy: Owner
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: karakeep-data
+  namespace: personal
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: piraeus-ha
+  resources:
+    requests:
+      storage: 4Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: karakeep-meilisearch
+  namespace: personal
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: piraeus-ha
+  resources:
+    requests:
+      storage: 4Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: karakeep-chrome
+  namespace: personal
+  labels:
+    app.kubernetes.io/name: karakeep-chrome
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: karakeep-chrome
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: karakeep-chrome
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: chrome
+          image: gcr.io/zenika-hub/alpine-chrome:124
+          command:
+            - chromium-browser
+            - --headless
+            - --no-sandbox
+            - --disable-gpu
+            - --disable-dev-shm-usage
+            - --remote-debugging-address=0.0.0.0
+            - --remote-debugging-port=9222
+            - --hide-scrollbars
+          ports:
+            - name: debug
+              containerPort: 9222
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: karakeep-chrome
+  namespace: personal
+spec:
+  selector:
+    app.kubernetes.io/name: karakeep-chrome
+  ports:
+    - name: debug
+      port: 9222
+      targetPort: debug
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: karakeep-meilisearch
+  namespace: personal
+  labels:
+    app.kubernetes.io/name: karakeep-meilisearch
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: karakeep-meilisearch
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: karakeep-meilisearch
+    spec:
+      hostUsers: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: meilisearch
+          image: docker.io/getmeili/meilisearch:v1.11.3
+          ports:
+            - name: http
+              containerPort: 7700
+          env:
+            - name: MEILI_NO_ANALYTICS
+              value: "true"
+            - name: MEILI_MASTER_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: karakeep-secrets
+                  key: MEILI_MASTER_KEY
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          volumeMounts:
+            - name: data
+              mountPath: /meili_data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: karakeep-meilisearch
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: karakeep-meilisearch
+  namespace: personal
+spec:
+  selector:
+    app.kubernetes.io/name: karakeep-meilisearch
+  ports:
+    - name: http
+      port: 7700
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: karakeep-web
+  namespace: personal
+  labels:
+    app.kubernetes.io/name: karakeep-web
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: karakeep-web
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: karakeep-web
+    spec:
+      hostUsers: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: karakeep
+          image: ghcr.io/hoarder-app/hoarder:0.35.0
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            - name: DATA_DIR
+              value: "/data"
+            - name: NEXTAUTH_URL
+              value: "https://marks.zefirsroyal.cloud"
+            - name: DISABLE_PASSWORD_AUTH
+              value: "true"
+            - name: OAUTH_PROVIDER_NAME
+              value: "Zefir's Cloud"
+            - name: BROWSER_WEB_URL
+              value: "http://karakeep-chrome.personal.svc.cluster.local:9222"
+            - name: MEILI_ADDR
+              value: "http://karakeep-meilisearch.personal.svc.cluster.local:7700"
+            - name: OLLAMA_BASE_URL
+              value: "http://open-webui-ollama.ai.svc.cluster.local:11434"
+            - name: OLLAMA_KEEP_ALIVE
+              value: "1s"
+            - name: INFERENCE_IMAGE_MODEL
+              value: "llava"
+            - name: INFERENCE_TEXT_MODEL
+              value: "llama3.1:latest"
+            - name: INFERENCE_JOB_TIMEOUT_SEC
+              value: "380"
+            - name: ASSET_STORE_S3_ENDPOINT
+              value: "http://s3.storage.svc.cluster.local:8333"
+            - name: ASSET_STORE_S3_BUCKET
+              value: "app-karakeep"
+            - name: ASSET_STORE_S3_REGION
+              value: "us-east-1"
+            - name: ASSET_STORE_S3_FORCE_PATH_STYLE
+              value: "true"
+            - name: ASSET_STORE_S3_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: karakeep-s3
+                  key: AWS_ACCESS_KEY_ID
+            - name: ASSET_STORE_S3_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: karakeep-s3
+                  key: AWS_SECRET_ACCESS_KEY
+          envFrom:
+            - secretRef:
+                name: karakeep-secrets
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: karakeep-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: karakeep-web
+  namespace: personal
+spec:
+  selector:
+    app.kubernetes.io/name: karakeep-web
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: karakeep
+  namespace: personal
+spec:
+  parentRefs:
+    - name: internal-gateway
+      namespace: networking
+      sectionName: https-zefirsroyal
+  hostnames:
+    - "marks.zefirsroyal.cloud"
+  rules:
+    - backendRefs:
+        - name: karakeep-web
+          port: 3000

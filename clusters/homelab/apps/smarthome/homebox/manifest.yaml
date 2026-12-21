@@ -1,0 +1,191 @@
+# Homebox (homebox.zefirsroyal.cloud, 100% STATELESS ZERO PVCs! 2 replicas HA, postgres-core + SeaweedFS S3 bucket homebox)
+---
+apiVersion: secrets.infisical.com/v1alpha1
+kind: InfisicalSecret
+metadata:
+  name: homebox-secrets
+  namespace: smarthome
+spec:
+  hostAPI: https://eu.infisical.com/api
+  resyncInterval: 300
+  authentication:
+    universalAuth:
+      credentialsRef:
+        secretName: infisical-core-auth
+        secretNamespace: security
+      secretsScope:
+        projectSlug: homelab-core-zff-f
+        envSlug: prod
+        secretsPath: /smarthome/homebox
+  managedKubeSecretReferences:
+    - secretName: homebox-secrets
+      secretNamespace: smarthome
+      creationPolicy: Owner
+---
+apiVersion: secrets.infisical.com/v1alpha1
+kind: InfisicalSecret
+metadata:
+  name: homebox-s3
+  namespace: smarthome
+spec:
+  hostAPI: https://eu.infisical.com/api
+  resyncInterval: 300
+  authentication:
+    universalAuth:
+      credentialsRef:
+        secretName: infisical-core-auth
+        secretNamespace: security
+      secretsScope:
+        projectSlug: homelab-core-zff-f
+        envSlug: prod
+        secretsPath: /smarthome/homebox-s3
+  managedKubeSecretReferences:
+    - secretName: homebox-s3
+      secretNamespace: smarthome
+      creationPolicy: Owner
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: homebox
+  namespace: smarthome
+  labels:
+    app.kubernetes.io/name: homebox
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: homebox
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: homebox
+    spec:
+      hostUsers: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: homebox
+          image: ghcr.io/sysadminsmedia/homebox:0.11.1-rootless@sha256:9d0b64776c694f018c0ca06faf52105a33ca376024f46bb58e6ab0e2b728bb61
+          ports:
+            - name: http
+              containerPort: 7745
+          env:
+            - name: HBOX_DATABASE_DRIVER
+              value: postgres
+            - name: HBOX_DATABASE_HOST
+              value: postgres-core-rw-pooler.databases.svc.cluster.local
+            - name: HBOX_DATABASE_PORT
+              value: "5432"
+            - name: HBOX_DATABASE_DATABASE
+              value: homebox
+            - name: HBOX_DATABASE_USERNAME
+              value: homebox
+            - name: HBOX_LOG_FORMAT
+              value: json
+            - name: HBOX_LOG_LEVEL
+              value: info
+            - name: HBOX_OIDC_ENABLED
+              value: "true"
+            - name: HBOX_OIDC_AUTO_REDIRECT
+              value: "true"
+            - name: HBOX_OIDC_ISSUER_URL
+              value: "https://auth.zefirsroyal.cloud/application/o/homebox/"
+            - name: HBOX_OPTIONS_ALLOW_ANALYTICS
+              value: "false"
+            - name: HBOX_OPTIONS_ALLOW_LOCAL_LOGIN
+              value: "false"
+            - name: HBOX_OPTIONS_HOSTNAME
+              value: "homebox.zefirsroyal.cloud"
+            - name: HBOX_OPTIONS_TRUST_PROXY
+              value: "true"
+            - name: HBOX_WEB_MAX_UPLOAD_SIZE
+              value: "10"
+            - name: HBOX_STORAGE_CONN_STRING
+              value: "s3://app-homebox?endpoint=http://s3.storage.svc.cluster.local:8333&disable_https=true&use_path_style=true&region=us-east-1"
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: homebox-s3
+                  key: AWS_ACCESS_KEY_ID
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: homebox-s3
+                  key: AWS_SECRET_ACCESS_KEY
+            - name: HBOX_DATABASE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: homebox-secrets
+                  key: HBOX_DATABASE_PASSWORD
+            - name: HBOX_AUTH_API_KEY_PEPPER
+              valueFrom:
+                secretKeyRef:
+                  name: homebox-secrets
+                  key: HBOX_AUTH_API_KEY_PEPPER
+            - name: HBOX_OIDC_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: homebox-secrets
+                  key: HBOX_OIDC_CLIENT_ID
+            - name: HBOX_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: homebox-secrets
+                  key: HBOX_OIDC_CLIENT_SECRET
+          readinessProbe:
+            httpGet: {path: /api/v1/status, port: http}
+            periodSeconds: 15
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: homebox
+  namespace: smarthome
+spec:
+  selector:
+    app.kubernetes.io/name: homebox
+  ports:
+    - name: http
+      port: 7745
+      targetPort: http
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: homebox
+  namespace: smarthome
+spec:
+  parentRefs:
+    - name: internal-gateway
+      namespace: networking
+      sectionName: https-zefirsroyal
+  hostnames:
+    - "homebox.zefirsroyal.cloud"
+  rules:
+    - backendRefs:
+        - name: homebox
+          port: 7745
