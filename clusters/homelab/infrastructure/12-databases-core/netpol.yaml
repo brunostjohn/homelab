@@ -23,6 +23,8 @@ spec:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: databases
         - matchLabels:
+            k8s:io.kubernetes.pod.namespace: dragonfly-operator-system
+        - matchLabels:
             k8s:io.kubernetes.pod.namespace: identity
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: smarthome
@@ -61,4 +63,6 @@ spec:
             - port: "25672"
               protocol: TCP
             - port: "8000"
+              protocol: TCP
+            - port: "9999"
               protocol: TCP
