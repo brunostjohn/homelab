@@ -6,3 +6,4 @@ resources:
 
 patches:
   - path: patch-namespace.yaml
+  - path: patch-talos.yaml

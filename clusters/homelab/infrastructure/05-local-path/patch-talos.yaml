@@ -1,0 +1,28 @@
+# Talos Linux compatibility for local-path-provisioner:
+# 1) Namespace needs privileged PSA so helper pods can mount hostPath /var/lib/local-path-provisioner
+# 2) Talos rootfs is read-only; writable storage lives under /var/lib/local-path-provisioner (not /opt)
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: local-path-storage
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/audit: privileged
+    pod-security.kubernetes.io/warn: privileged
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: local-path-config
+  namespace: local-path-storage
+data:
+  config.json: |-
+    {
+      "nodePathMap": [
+        {
+          "node": "DEFAULT_PATH_FOR_NON_LISTED_NODES",
+          "paths": ["/var/lib/local-path-provisioner"]
+        }
+      ]
+    }
