@@ -1,6 +1,6 @@
 # Dual-VLAN Cilium L2 LoadBalancer IP Pools & Interface-Pinned Announcements
 ---
-apiVersion: cilium.io/v2alpha1
+apiVersion: cilium.io/v2
 kind: CiliumLoadBalancerIPPool
 metadata:
   name: internal-lan-pool
@@ -29,7 +29,7 @@ spec:
   externalIPs: true
   loadBalancerIPs: true
 ---
-apiVersion: cilium.io/v2alpha1
+apiVersion: cilium.io/v2
 kind: CiliumLoadBalancerIPPool
 metadata:
   name: dmz-vlan50-pool
