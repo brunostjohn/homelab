@@ -33,7 +33,6 @@ spec:
       labels:
         app.kubernetes.io/name: sonarr
     spec:
-      hostUsers: false
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true

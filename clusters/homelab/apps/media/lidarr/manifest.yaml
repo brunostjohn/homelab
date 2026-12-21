@@ -33,7 +33,6 @@ spec:
       labels:
         app.kubernetes.io/name: lidarr
     spec:
-      hostUsers: false
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
