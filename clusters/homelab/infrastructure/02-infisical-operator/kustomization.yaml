@@ -1,6 +1,5 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-namespace: security
 
 helmCharts:
   - name: secrets-operator
@@ -8,8 +7,19 @@ helmCharts:
     version: 0.11.22
     releaseName: infisical-secrets-operator
     namespace: security
+    includeCRDs: true
     valuesFile: values.yaml
 
 resources:
   - netpol.yaml
   - infra-secrets.yaml
+
+# Upstream secrets-operator chart templates omit metadata.namespace on 5 controller objects
+patches:
+  - target:
+      kind: "(ServiceAccount|Role|RoleBinding|Service|Deployment)"
+      name: "^infisical-secre-.*"
+    patch: |
+      - op: add
+        path: /metadata/namespace
+        value: security

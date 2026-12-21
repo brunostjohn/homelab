@@ -7,6 +7,7 @@ helmCharts:
     version: 0.30.0
     releaseName: cloudnative-pg
     namespace: databases
+    includeCRDs: true
     valuesFile: values-cnpg.yaml
   - name: reloader
     repo: https://stakater.github.io/stakater-charts

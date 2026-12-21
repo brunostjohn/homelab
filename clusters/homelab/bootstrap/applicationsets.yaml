@@ -33,6 +33,13 @@ spec:
         syncOptions:
           - CreateNamespace=true
           - ServerSideApply=true
+          - SkipDryRunOnMissingResource=true
+        retry:
+          limit: 5
+          backoff:
+            duration: 10s
+            factor: 2
+            maxDuration: 3m
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
@@ -67,6 +74,13 @@ spec:
           selfHeal: true
         syncOptions:
           - ServerSideApply=true
+          - SkipDryRunOnMissingResource=true
+        retry:
+          limit: 5
+          backoff:
+            duration: 10s
+            factor: 2
+            maxDuration: 3m
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
@@ -101,3 +115,10 @@ spec:
           selfHeal: true
         syncOptions:
           - ServerSideApply=true
+          - SkipDryRunOnMissingResource=true
+        retry:
+          limit: 5
+          backoff:
+            duration: 10s
+            factor: 2
+            maxDuration: 3m

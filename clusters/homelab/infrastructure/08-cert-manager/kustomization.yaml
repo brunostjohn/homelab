@@ -8,6 +8,7 @@ helmCharts:
     version: v1.22.0
     releaseName: cert-manager
     namespace: networking
+    includeCRDs: true
     valuesFile: values.yaml
 
 resources:

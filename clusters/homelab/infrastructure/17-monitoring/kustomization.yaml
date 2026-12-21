@@ -8,6 +8,7 @@ helmCharts:
     version: 96.9.1
     releaseName: monitoring
     namespace: monitoring
+    includeCRDs: true
     valuesFile: values.yaml
   - name: goldilocks
     repo: https://charts.fairwinds.com/stable
