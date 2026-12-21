@@ -1,0 +1,189 @@
+# Opengist (piraeus-ha git repo storage + rootless UserNS + Zero-Trust NetPol)
+---
+apiVersion: secrets.infisical.com/v1alpha1
+kind: InfisicalSecret
+metadata:
+  name: opengist-secrets
+  namespace: tools
+spec:
+  hostAPI: https://eu.infisical.com/api
+  resyncInterval: 120
+  authentication:
+    universalAuth:
+      credentialsRef:
+        secretName: infisical-core-auth
+        secretNamespace: security
+      secretsScope:
+        projectSlug: homelab-core-zff-f
+        envSlug: prod
+        secretsPath: /tools/opengist
+  managedKubeSecretReferences:
+    - secretName: opengist-secrets
+      secretNamespace: tools
+      creationPolicy: Owner
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: opengist-data
+  namespace: tools
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: piraeus-ha
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: opengist
+  namespace: tools
+  labels:
+    app.kubernetes.io/name: opengist
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: opengist
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: opengist
+    spec:
+      hostUsers: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: opengist
+          image: ghcr.io/thomiceli/opengist:1.15.3
+          ports:
+            - name: http
+              containerPort: 6157
+          env:
+            - name: OG_EXTERNAL_URL
+              value: "https://gist.zefirsroyal.cloud"
+            - name: OG_GIT_DEFAULT_BRANCH
+              value: "main"
+            - name: OG_SSH_GIT_ENABLED
+              value: "false"
+            - name: OG_OIDC_CLIENT_KEY
+              value: "bjv3QqcIgKZk9Ue7HyY8Ue2RJPF8hTckBInnl1lC"
+            - name: OG_OIDC_DISCOVERY_URL
+              value: "https://auth.zefirsroyal.cloud/application/o/opengist/.well-known/openid-configuration"
+            - name: OG_CUSTOM_LOGO
+              value: "server-icon.png"
+            - name: OG_CUSTOM_FAVICON
+              value: "server-icon.png"
+          envFrom:
+            - secretRef:
+                name: opengist-secrets
+          readinessProbe:
+            httpGet:
+              path: /healthcheck
+              port: http
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: data
+              mountPath: /opengist
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: opengist-data
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: opengist
+  namespace: tools
+spec:
+  selector:
+    app.kubernetes.io/name: opengist
+  ports:
+    - name: http
+      port: 6157
+      targetPort: http
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: opengist
+  namespace: tools
+spec:
+  parentRefs:
+    - name: internal-gateway
+      namespace: networking
+      sectionName: https-zefirsroyal
+  hostnames:
+    - "gist.zefirsroyal.cloud"
+  rules:
+    - backendRefs:
+        - name: opengist
+          port: 6157
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: opengist-zero-trust
+  namespace: tools
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: opengist
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: networking
+      toPorts:
+        - ports:
+            - port: "6157"
+              protocol: TCP
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: identity
+      toPorts:
+        - ports:
+            - port: "9000"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: databases
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP

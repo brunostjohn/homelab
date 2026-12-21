@@ -43,9 +43,18 @@ spec:
               value: "https://slightlysus.link"
             - name: PUBLIC_URL
               value: "https://slightlysus.link"
+            - name: CHECKPOINT_DISABLE
+              value: "1"
           envFrom:
             - secretRef:
                 name: snapp-secrets
+          startupProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            failureThreshold: 36
           readinessProbe:
             httpGet:
               path: /
@@ -56,7 +65,7 @@ spec:
             httpGet:
               path: /
               port: http
-            initialDelaySeconds: 20
+            initialDelaySeconds: 30
             periodSeconds: 20
           securityContext:
             allowPrivilegeEscalation: false

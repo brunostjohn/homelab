@@ -1,0 +1,168 @@
+# Manyfold 3D Model Library (official rootless image, postgres-core PG 18 + Dragonfly + floof-nfs)
+---
+apiVersion: secrets.infisical.com/v1alpha1
+kind: InfisicalSecret
+metadata:
+  name: manyfold-secrets
+  namespace: tools
+spec:
+  hostAPI: https://eu.infisical.com/api
+  resyncInterval: 120
+  authentication:
+    universalAuth:
+      credentialsRef:
+        secretName: infisical-core-auth
+        secretNamespace: security
+      secretsScope:
+        projectSlug: homelab-core-zff-f
+        envSlug: prod
+        secretsPath: /tools/manyfold
+  managedKubeSecretReferences:
+    - secretName: manyfold-secrets
+      secretNamespace: tools
+      creationPolicy: Owner
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: manyfold-libraries
+  namespace: tools
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: floof-nfs
+  resources:
+    requests:
+      storage: 100Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: manyfold
+  namespace: tools
+  labels:
+    app.kubernetes.io/name: manyfold
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: manyfold
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: manyfold
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 568
+        runAsGroup: 568
+        fsGroup: 568
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: manyfold
+          image: ghcr.io/manyfold3d/manyfold:0.139.0
+          ports:
+            - name: http
+              containerPort: 3214
+          env:
+            - name: REDIS_URL
+              value: "redis://dragonfly.databases.svc.cluster.local:6379/11"
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: manyfold-secrets
+                  key: database_url
+            - name: SECRET_KEY_BASE
+              valueFrom:
+                secretKeyRef:
+                  name: manyfold-secrets
+                  key: secret_key_base
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          volumeMounts:
+            - name: libraries
+              mountPath: /libraries
+      volumes:
+        - name: libraries
+          persistentVolumeClaim:
+            claimName: manyfold-libraries
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: manyfold
+  namespace: tools
+spec:
+  selector:
+    app.kubernetes.io/name: manyfold
+  ports:
+    - name: http
+      port: 3214
+      targetPort: http
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: manyfold
+  namespace: tools
+spec:
+  parentRefs:
+    - name: internal-gateway
+      namespace: networking
+      sectionName: https-zefirsroyal
+  hostnames:
+    - "manyfold.zefirsroyal.cloud"
+  rules:
+    - backendRefs:
+        - name: manyfold
+          port: 3214
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: manyfold-zero-trust
+  namespace: tools
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: manyfold
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: networking
+      toPorts:
+        - ports:
+            - port: "3214"
+              protocol: TCP
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: databases
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
+            - port: "6379"
+              protocol: TCP
