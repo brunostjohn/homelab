@@ -185,8 +185,6 @@ spec:
               mountPath: /tmp
             - name: geocoding-dump
               mountPath: /usr/src/app/.reverse-geocoding-dump
-            - name: geonames
-              mountPath: /build/geodata
       volumes:
         - name: library
           persistentVolumeClaim:
@@ -195,9 +193,6 @@ spec:
           emptyDir:
             sizeLimit: 2Gi
         - name: geocoding-dump
-          emptyDir:
-            sizeLimit: 512Mi
-        - name: geonames
           emptyDir:
             sizeLimit: 512Mi
 ---
