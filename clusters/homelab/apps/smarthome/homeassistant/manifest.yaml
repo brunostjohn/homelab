@@ -1,0 +1,374 @@
+# Home Assistant (Tier-1 Critical, thekingdom.zefirsroyal.cloud, ZERO privileged/Multus hack, piraeus-ha 15Gi, postgres-core PG 18 with 30d auto-purge)
+---
+apiVersion: secrets.infisical.com/v1alpha1
+kind: InfisicalSecret
+metadata:
+  name: hassio-secrets
+  namespace: smarthome
+spec:
+  hostAPI: https://eu.infisical.com/api
+  resyncInterval: 300
+  authentication:
+    universalAuth:
+      credentialsRef:
+        secretName: infisical-core-auth
+        secretNamespace: security
+      secretsScope:
+        projectSlug: homelab-core-zff-f
+        envSlug: prod
+        secretsPath: /smarthome/homeassistant
+  managedKubeSecretReferences:
+    - secretName: hassio-secrets
+      secretNamespace: smarthome
+      creationPolicy: Owner
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: homeassistant-config
+  namespace: smarthome
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: piraeus-ha
+  resources:
+    requests:
+      storage: 15Gi
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hassio-secrets-template
+  namespace: smarthome
+data:
+  secrets-template.yaml: |
+    database_url: "${DATABASE_URL}"
+    client_secret: "${CLIENT_SECRET}"
+    client_id: "${CLIENT_ID}"
+    zefir_words_discord_webhook_url: "${ZEFIR_WORDS_DISCORD_WEBHOOK_URL}"
+    zefir_words_wordonly_discord_webhook_url: "${ZEFIR_WORDS_WORDONLY_DISCORD_WEBHOOK_URL}"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: homeassistant-config
+  namespace: smarthome
+data:
+  configuration.yaml: |
+    default_config:
+    frontend:
+      themes: !include_dir_merge_named themes
+
+    automation: !include automations.yaml
+    script: !include scripts.yaml
+    scene: !include scenes.yaml
+
+    homeassistant:
+      media_dirs:
+        media: /media
+
+    openid:
+      client_id: !secret client_id
+      client_secret: !secret client_secret
+      configure_url: "https://auth.zefirsroyal.cloud/application/o/home-assistant/.well-known/openid-configuration"
+      username_field: "preferred_username"
+      scope: "openid profile email"
+      block_login: true
+      openid_text: "Login with Zefir's Cloud"
+
+    http:
+      use_x_forwarded_for: true
+      trusted_proxies:
+        - 10.0.0.0/16
+        - 10.1.0.0/16
+        - 10.42.0.0/16
+        - 10.43.0.0/16
+        - 10.96.0.0/16
+        - 10.244.0.0/16
+      ip_ban_enabled: false
+      login_attempts_threshold: 5
+
+    recorder:
+      auto_purge: true
+      purge_keep_days: 30
+      commit_interval: 5
+      db_url: !secret database_url
+      db_retry_wait: 15
+
+    prometheus:
+      namespace: homeassistant
+
+    logger:
+      default: info
+
+    rest_command:
+      zefir_words_wordonly:
+        url: !secret zefir_words_wordonly_discord_webhook_url
+        method: POST
+        headers:
+          accept: "application/json, text/html"
+        content_type: 'application/json; charset=utf-8'
+        payload: >
+          {
+            "content": "{{ word }}",
+            "embeds": [],
+            "tts": false,
+            "components": [],
+            "actions": {},
+            "flags": 0,
+            "username": "Zefir",
+            "avatar_url": "https://i.ibb.co/Q33TNh2n/cat.jpg"
+          }
+      zefir_words:
+        url: !secret zefir_words_discord_webhook_url
+        method: POST
+        headers:
+          accept: "application/json, text/html"
+        content_type: 'application/json; charset=utf-8'
+        payload: >
+          {
+            "content": "{{ word }}",
+            "tts": false,
+            "embeds": [
+              {
+                "id": 652627557,
+                "title": "{{ word }}",
+                "description": "{{ description }}",
+                "color": 15148011,
+                "fields": [],
+                "footer": {
+                  "text": "automated button sender 5000 ❤️‍🩹"
+                },
+                "author": {
+                  "name": "what is on his mind this time?",
+                  "icon_url": "https://media.tenor.com/hxY0c0sHYx0AAAAM/monkey-thinking-monkey.gif"
+                {% if image_url != "None" %}
+                },
+                "image": {
+                  "url": "{{ image_url }}"
+                }
+                {% else %}
+                }
+                {% endif %}
+              }
+            ],
+            "components": [],
+            "actions": {},
+            "flags": 0,
+            "username": "Zefir",
+            "avatar_url": "https://i.ibb.co/Q33TNh2n/cat.jpg"
+          }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: homeassistant
+  namespace: smarthome
+  labels:
+    app.kubernetes.io/name: homeassistant
+  annotations:
+    reloader.stakater.com/auto: "true"
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: homeassistant
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: homeassistant
+    spec:
+      automountServiceAccountToken: false
+      priorityClassName: homelab-critical
+      hostAliases:
+        - ip: "10.96.254.43"
+          hostnames: ["auth.zefirsroyal.cloud"]
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: prepare-secrets-yaml
+          image: docker.io/suzukishunsuke/alpine-envsubst:0.1.0
+          command:
+            - /bin/sh
+            - -ec
+            - "rm -f /config/secrets.yaml && envsubst < /secrets-template.yaml > /config/secrets.yaml && chmod 600 /config/secrets.yaml"
+          envFrom:
+            - secretRef:
+                name: hassio-secrets
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: ha-config
+              mountPath: /config
+            - name: ha-secrets-template
+              mountPath: /secrets-template.yaml
+              subPath: secrets-template.yaml
+              readOnly: true
+      containers:
+        - name: homeassistant
+          image: ghcr.io/home-assistant/home-assistant:2026.11.2
+          ports:
+            - name: http
+              containerPort: 8123
+          env:
+            - name: TZ
+              value: Europe/Dublin
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+              add: ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID", "NET_BIND_SERVICE", "NET_RAW"]
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+          startupProbe:
+            httpGet:
+              path: /manifest.json
+              port: http
+            initialDelaySeconds: 15
+            failureThreshold: 30
+            timeoutSeconds: 10
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /manifest.json
+              port: http
+            initialDelaySeconds: 30
+            failureThreshold: 5
+            timeoutSeconds: 10
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /manifest.json
+              port: http
+            initialDelaySeconds: 15
+            failureThreshold: 5
+            timeoutSeconds: 10
+            periodSeconds: 10
+          volumeMounts:
+            - name: ha-config
+              mountPath: /config
+            - name: ha-configmap
+              mountPath: /config/configuration.yaml
+              subPath: configuration.yaml
+            - name: ha-config
+              mountPath: /media
+              subPath: media
+      volumes:
+        - name: ha-config
+          persistentVolumeClaim:
+            claimName: homeassistant-config
+        - name: ha-configmap
+          configMap:
+            name: homeassistant-config
+        - name: ha-secrets-template
+          configMap:
+            name: hassio-secrets-template
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: homeassistant
+  namespace: smarthome
+spec:
+  selector:
+    app.kubernetes.io/name: homeassistant
+  ports:
+    - name: http
+      port: 8123
+      targetPort: http
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: homeassistant
+  namespace: smarthome
+spec:
+  parentRefs:
+    - name: internal-gateway
+      namespace: networking
+      sectionName: https-zefirsroyal
+  hostnames:
+    - "thekingdom.zefirsroyal.cloud"
+  rules:
+    - backendRefs:
+        - name: homeassistant
+          port: 8123
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: homeassistant-zero-trust
+  namespace: smarthome
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: homeassistant
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: networking
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: smarthome
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: rakazo
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: monitoring
+      toPorts:
+        - ports:
+            - port: "8123"
+              protocol: TCP
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: databases
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: smarthome
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: networking
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: identity
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: media
+    - toCIDR:
+        - 10.0.0.0/8
+    - toEntities:
+        - world
+      toPorts:
+        - ports:
+            - port: "80"
+              protocol: TCP
+            - port: "443"
+              protocol: TCP

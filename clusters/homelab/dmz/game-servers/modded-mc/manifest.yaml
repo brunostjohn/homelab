@@ -1,0 +1,322 @@
+# Modded Minecraft (NeoForge 26.1.2 on t4 NVMe local-path, isolated DMZ Infisical secrets, Bluemap map.zefirsroyal.cloud, strict RFC1918 block)
+---
+apiVersion: secrets.infisical.com/v1alpha1
+kind: InfisicalSecret
+metadata:
+  name: modded-mc-secrets
+  namespace: game-servers
+spec:
+  hostAPI: https://eu.infisical.com/api
+  resyncInterval: 300
+  authentication:
+    universalAuth:
+      credentialsRef:
+        secretName: infisical-dmz-auth
+        secretNamespace: security
+      secretsScope:
+        projectSlug: homelab-dmz-i6-oe
+        envSlug: prod
+        secretsPath: /game-servers/modded-mc
+  managedKubeSecretReferences:
+    - secretName: modded-mc-secrets
+      secretNamespace: game-servers
+      creationPolicy: Owner
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: modded-mc-data-26-1-2
+  namespace: game-servers
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 50Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: modded-mc
+  namespace: game-servers
+  labels:
+    app.kubernetes.io/name: modded-mc
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: modded-mc
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: modded-mc
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        homelab.zefirsroyal.cloud/bare-metal: "true"
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: modded-mc
+          image: docker.io/itzg/minecraft-server:2026.11.0-java25@sha256:8d5080d8dcd0a2629c2e4f248678373a337a40537ad6ef2857c7dbcda6e3eadd
+          ports:
+            - name: minecraft
+              containerPort: 25565
+            - name: cslod
+              containerPort: 25566
+            - name: map
+              containerPort: 8100
+          envFrom:
+            - configMapRef:
+                name: modded-mc-config
+            - secretRef:
+                name: modded-mc-secrets
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+              add: ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID"]
+          resources:
+            requests:
+              cpu: "2"
+              memory: 8Gi
+            limits:
+              cpu: "6"
+              memory: 18Gi
+          volumeMounts:
+            - name: modded-mc-data
+              mountPath: /data
+            - name: bluemap-config
+              mountPath: /config/bluemap
+            - name: servercore-config
+              mountPath: /config/servercore
+            - name: spark-config
+              mountPath: /config/spark
+            - name: distant-horizons-config
+              mountPath: /config/DistantHorizons.toml
+              subPath: DistantHorizons.toml
+            - name: chunksmith-config
+              mountPath: /config/chunksmith
+            - name: background-pregen-config
+              mountPath: /config/background-pregen
+        - name: mc-monitor
+          image: docker.io/itzg/mc-monitor:1.21.0@sha256:f5e15a04fb29ee6befd768fcdf9009e9c642197430edfed371415276e9ee1c1f
+          args: ["export-for-prometheus"]
+          ports:
+            - name: metrics
+              containerPort: 9100
+          env:
+            - name: EXPORT_SERVERS
+              value: "127.0.0.1:25565"
+            - name: EXPORT_PORT
+              value: "9100"
+            - name: TIMEOUT
+              value: "10s"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+      volumes:
+        - name: modded-mc-data
+          persistentVolumeClaim:
+            claimName: modded-mc-data-26-1-2
+        - name: bluemap-config
+          configMap:
+            name: modded-mc-bluemap-config
+        - name: servercore-config
+          configMap:
+            name: modded-mc-servercore-config
+        - name: spark-config
+          configMap:
+            name: modded-mc-spark-config
+        - name: distant-horizons-config
+          configMap:
+            name: modded-mc-distant-horizons-config
+        - name: chunksmith-config
+          configMap:
+            name: modded-mc-chunksmith-config
+        - name: background-pregen-config
+          configMap:
+            name: modded-mc-background-pregen
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: modded-mc-webserver
+  namespace: game-servers
+  labels:
+    app.kubernetes.io/name: modded-mc-webserver
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: modded-mc-webserver
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: modded-mc-webserver
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: modded-mc-webserver
+          image: docker.io/library/caddy:2.10.2-alpine
+          ports:
+            - name: http
+              containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+          volumeMounts:
+            - name: webserver-config
+              mountPath: /etc/caddy/Caddyfile
+              subPath: Caddyfile
+              readOnly: true
+            - name: webserver-config
+              mountPath: /data/index.html
+              subPath: index.html
+              readOnly: true
+            - name: tmp
+              mountPath: /config
+            - name: data-tmp
+              mountPath: /tmp
+      volumes:
+        - name: webserver-config
+          configMap:
+            name: modded-mc-webserver
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi
+        - name: data-tmp
+          emptyDir:
+            sizeLimit: 16Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: modded-mc
+  namespace: game-servers
+spec:
+  selector:
+    app.kubernetes.io/name: modded-mc
+  ports:
+    - name: minecraft
+      port: 25565
+      targetPort: minecraft
+    - name: cslod
+      port: 25566
+      targetPort: cslod
+    - name: map
+      port: 8100
+      targetPort: map
+    - name: metrics
+      port: 9100
+      targetPort: metrics
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: modded-mc-webserver
+  namespace: game-servers
+spec:
+  selector:
+    app.kubernetes.io/name: modded-mc-webserver
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: modded-mc-map
+  namespace: game-servers
+spec:
+  parentRefs:
+    - name: internal-gateway
+      namespace: networking
+      sectionName: https-zefirsroyal
+  hostnames:
+    - "map.zefirsroyal.cloud"
+  rules:
+    - backendRefs:
+        - name: modded-mc
+          port: 8100
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: modded-mc-zero-trust
+  namespace: game-servers
+spec:
+  endpointSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: ["modded-mc", "modded-mc-webserver"]
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: game-servers
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: networking
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: monitoring
+      toPorts:
+        - ports:
+            - port: "25565"
+              protocol: TCP
+            - port: "25566"
+              protocol: TCP
+            - port: "8100"
+              protocol: TCP
+            - port: "8080"
+              protocol: TCP
+            - port: "9100"
+              protocol: TCP
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEntities:
+        - world
+      toPorts:
+        - ports:
+            - port: "80"
+              protocol: TCP
+            - port: "443"
+              protocol: TCP

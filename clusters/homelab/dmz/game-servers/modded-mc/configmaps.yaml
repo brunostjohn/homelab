@@ -1,0 +1,351 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: modded-mc-config
+  namespace: game-servers
+data:
+  EULA: "true"
+  TZ: Europe/Dublin
+  JVM_XX_OPTS: "-XX:+UseZGC"
+  JVM_OPTS: "-Xlog:gc*,safepoint:file=/data/logs/gc.log:time,uptime,level,tags:filecount=5,filesize=20M -Dchunksmith.maxWorkingCount=1"
+  BACKGROUND_PREGEN_CAMPAIGN: nether-end-256c-v1
+  RCON_CMDS_FIRST_CONNECT: "cs pause"
+  RCON_CMDS_PERIOD: "2"
+  INIT_MEMORY: 8G
+  MAX_MEMORY: 16G
+  TYPE: NEOFORGE
+  VERSION: "26.1.2"
+  NEOFORGE_VERSION: "26.1.2.94"
+  ONLINE_MODE: "false"
+  MOTD: "§4D§2U§3S§5T§6E§7R§9M§aA§bX§cX§dE§eR §f§lCENTRAL"
+  ICON: https://homepage-assets.static.zefirsroyal.cloud/kitty.png
+  MAX_PLAYERS: "10"
+  SERVER_NAME: "Zefir's Central"
+  ANNOUNCE_PLAYER_ACHIEVEMENTS: "true"
+  ALLOW_FLIGHT: "true"
+  CURSEFORGE_FILES: |
+    https://www.curseforge.com/minecraft/mc-mods/distant-horizons
+    https://www.curseforge.com/minecraft/mc-mods/ferritecore
+    https://www.curseforge.com/minecraft/mc-mods/tree-harvester
+    https://www.curseforge.com/minecraft/mc-mods/lithium
+    https://www.curseforge.com/minecraft/mc-mods/journeymap
+    https://www.curseforge.com/minecraft/mc-mods/collective
+    https://www.curseforge.com/minecraft/mc-mods/bluemap
+    https://www.curseforge.com/minecraft/mc-mods/servercore/files/8312206
+    https://www.curseforge.com/minecraft/mc-mods/zfastnoise/files/8519662
+    https://www.curseforge.com/minecraft/mc-mods/spark/files/7815877
+  MODRINTH_PROJECTS: |
+    chunksmith:qQk6EqQA
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: modded-mc-bluemap-config
+  namespace: game-servers
+data:
+  core.conf: |
+    accept-download: true
+    render-thread-count: 1
+  plugin.conf: |
+    live-player-markers: true
+    hidden-game-modes: [
+      "spectator"
+    ]
+    hide-vanished: true
+    hide-invisible: true
+    hide-sneaking: false
+    hide-below-sky-light: 0
+    hide-below-block-light: 0
+    hide-different-world: false
+    skin-download: true
+
+    # Pause all rendering whenever anyone is playing.
+    player-render-limit: 1
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: modded-mc-servercore-config
+  namespace: game-servers
+data:
+  optimizations.yml: |
+    # Keep every optimization without full vanilla parity disabled.
+    reduce-sync-loads: false
+    cache-ticking-chunks: false
+    optimize-command-blocks: false
+    fast-biome-lookups: false
+    cancel-duplicate-fluid-ticks: false
+  config.yml: |
+    # Explicitly keep every behavior-changing ServerCore feature disabled.
+    # Missing non-toggle values are filled from ServerCore 1.5.19 defaults.
+    features:
+      prevent-enderpearl-chunkloading: false
+      chunk-tick-distance-affects-random-ticks: false
+      prevent-moving-into-unloaded-chunks: false
+      lobotomize-villagers:
+        enabled: false
+    dynamic:
+      enabled: false
+    breeding-cap:
+      enabled: false
+    mob-spawning:
+      zombie-reinforcements:
+        enforce-mobcap: false
+      nether-portal-randomticks:
+        enforce-mobcap: false
+      monster-spawners:
+        enforce-mobcap: false
+      infested:
+        enforce-mobcap: false
+    activation-range:
+      enabled: false
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: modded-mc-spark-config
+  namespace: game-servers
+data:
+  config.json: |
+    {
+      "backgroundProfiler": false,
+      "backgroundProfilerEngine": "java"
+    }
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: modded-mc-distant-horizons-config
+  namespace: game-servers
+data:
+  DistantHorizons.toml: |
+    _version = 4
+
+    [server]
+      realTimeUpdateDistanceRadiusInChunks = 256
+      levelKeyPrefix = ""
+      maxSyncOnLoadRequestDistance = 4096
+      synchronizeOnLoad = true
+      serverKey = ""
+      maxGenerationRequestDistance = 4096
+      enableServerGeneration = false
+      sendLevelKeys = true
+      serverId = 924525456
+      generationRequestRateLimit = 10
+      syncOnLoadRateLimit = 25
+      enableRealTimeUpdates = true
+      globalBandwidthLimit = 0
+      playerBandwidthLimit = 500
+      enableAdaptiveTransferSpeed = true
+
+      [server.experimental]
+        enableNSizedGeneration = false
+
+    [common.lodBuilding]
+      worldCompression = "VISUALLY_EQUAL"
+      dataCompression = "Z_STD_BLOCK"
+      disableUnchangedChunkCheck = false
+
+      [common.lodBuilding.experimental]
+        upsampleLowerDetailLodsToFillHoles = false
+
+    [common.multiThreading]
+      numberOfThreads = 2
+      threadRunTimeRatio = "0.75"
+      threadPriority = 5
+
+    [common.worldGenerator]
+      distantGeneratorMode = "FEATURES"
+      showGenerationProgress = "DISABLED"
+      generationMaxChunkRadius = 0
+      generationProgressDisplayIntervalInSeconds = 2
+      generationProgressIncludeChunksPerSecond = true
+      generationProgressDisableMessageDisplayTimeInSeconds = 20
+      generationCenterChunkZ = 0
+      enableDistantGeneration = false
+      generationCenterChunkX = 0
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: modded-mc-chunksmith-config
+  namespace: game-servers
+data:
+  config.json: |
+    {
+      "version": 2,
+      "language": "en",
+      "continueOnRestart": false,
+      "forceLoadExistingChunks": false,
+      "silent": false,
+      "updateInterval": 1,
+      "ioThrottle": true,
+      "throttleTargetMspt": 54.0,
+      "throttleMaxChunkMillis": 750,
+      "throttleMaxQueuedWrites": 50,
+      "lodEnabled": "auto",
+      "throttleMaxLodQueue": 16,
+      "lodDhOverride": false
+    }
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: modded-mc-webserver
+  namespace: game-servers
+data:
+  Caddyfile: |
+    {
+      auto_https off
+    }
+
+    http://:8080 {
+      root * /data
+      file_server
+    }
+  index.html: |
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Dustmaxxing Kingdom</title>
+        <link rel="icon" type="image/jpg" href="https://dustmaxxing-shit.static.zefirsroyal.cloud/duster-lore.jpg">
+        <style>
+            * {
+                margin: 0;
+                padding: 0;
+                box-sizing: border-box;
+                font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            }
+
+            body {
+                background-color: #1a1a1a;
+                color: #ffffff;
+                line-height: 1.6;
+                min-height: 100vh;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                justify-content: center;
+                padding: 20px;
+            }
+
+            .main-content {
+                text-align: center;
+                max-width: 600px;
+                margin: 0 auto;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                justify-content: center;
+            }
+
+            .server-icon {
+                width: 200px;
+                height: 200px;
+                border-radius: 20px;
+                margin-bottom: 30px;
+                background-color: #2d2d2d;
+                background-image: url('https://dustmaxxing-shit.static.zefirsroyal.cloud/duster-lore.jpg');
+                background-size: cover;
+                background-position: center;
+                box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
+            }
+
+            h1 {
+                font-size: 3rem;
+                margin-bottom: 20px;
+                color: #ffffff;
+                text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5);
+            }
+
+            p {
+                font-size: 1.2rem;
+                margin-bottom: 30px;
+                color: #cccccc;
+            }
+
+            .button-container {
+                display: flex;
+                flex-direction: column;
+                gap: 15px;
+                align-items: center;
+            }
+
+            .download-button {
+                display: inline-block;
+                padding: 20px 40px;
+                background-color: #dd39e2;
+                color: white;
+                text-decoration: none;
+                border-radius: 8px;
+                font-size: 1.4rem;
+                transition: transform 0.2s, background-color 0.3s;
+                font-weight: bold;
+            }
+
+            .download-button:hover {
+                background-color: #3aa528;
+                transform: translateY(-2px);
+            }
+
+            .server-ip {
+                display: inline-block;
+                padding: 15px 30px;
+                background-color: #2d2d2d;
+                color: white;
+                text-decoration: none;
+                border-radius: 8px;
+                font-size: 1.1rem;
+                transition: background-color 0.3s;
+            }
+
+            .server-ip:hover {
+                background-color: #363636;
+            }
+
+            footer {
+                margin-top: 60px;
+                text-align: center;
+                color: #666666;
+            }
+
+            @media (max-width: 480px) {
+                .server-icon {
+                    width: 150px;
+                    height: 150px;
+                }
+
+                h1 {
+                    font-size: 2rem;
+                }
+
+                .download-button {
+                    padding: 15px 30px;
+                    font-size: 1.2rem;
+                }
+            }
+        </style>
+    </head>
+    <body>
+        <main class="main-content">
+            <div class="server-icon"></div>
+            <h1>Dustmaxxer Central</h1>
+            <p>Become one of the dustmaxxers</p>
+            <div class="button-container">
+                <a href="https://dustmaxxing-shit.static.zefirsroyal.cloud/modpack.zip?v=26.1.2-1" class="download-button">Download Modpack</a>
+                <a href="https://dustmaxxing-shit.static.zefirsroyal.cloud/modpack.zip.sha256?v=26.1.2-1" class="server-ip">SHA-256: ce38def6090a90c0c813fd435209131fb569a34b1d5ea6264209ce12dacc6d0c</a>
+                <a href="https://map.zefirsroyal.cloud" class="server-ip">Check out the map</a>
+                <p class="server-ip">Join here: <b>mc.zefirsroyal.cloud</b></p>
+            </div>
+        </main>
+    </body>
+    </html>

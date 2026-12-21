@@ -75,7 +75,7 @@ spec:
         - ha-mcp-web
         env:
         - name: HOMEASSISTANT_URL
-          value: http://homeassistant-svc.homeassistant.svc.cluster.local:8123
+          value: http://homeassistant.smarthome.svc.cluster.local:8123
         - name: HOMEASSISTANT_TOKEN
           valueFrom:
             secretKeyRef:
@@ -222,10 +222,10 @@ spec:
   - to:
     - namespaceSelector:
         matchLabels:
-          kubernetes.io/metadata.name: homeassistant
+          kubernetes.io/metadata.name: smarthome
       podSelector:
         matchLabels:
-          app: homeassistant
+          app.kubernetes.io/name: homeassistant
     ports:
     - protocol: TCP
       port: 8123
