@@ -94,10 +94,20 @@ spec:
           volumeMounts:
             - name: libraries
               mountPath: /libraries
+            - name: run
+              mountPath: /run
+            - name: tmp
+              mountPath: /tmp
       volumes:
         - name: libraries
           persistentVolumeClaim:
             claimName: manyfold-libraries
+        - name: run
+          emptyDir:
+            sizeLimit: 32Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 128Mi
 ---
 apiVersion: v1
 kind: Service
