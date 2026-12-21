@@ -14,9 +14,9 @@ parameters:
   linstor.csi.linbit.com/storagePool: ssd-thin
   linstor.csi.linbit.com/placementCount: "3"
   linstor.csi.linbit.com/allowRemoteVolumeAccess: "true"
-  linstor.csi.linbit.com/DrbdOptions/auto-quorum: io-error
-  linstor.csi.linbit.com/DrbdOptions/Resource/on-no-quorum: io-error
-  linstor.csi.linbit.com/DrbdOptions/Net/rr-conflict: retry-connect
+  property.linstor.csi.linbit.com/DrbdOptions/auto-quorum: io-error
+  property.linstor.csi.linbit.com/DrbdOptions/Resource/on-no-quorum: io-error
+  property.linstor.csi.linbit.com/DrbdOptions/Net/rr-conflict: retry-connect
   csi.storage.k8s.io/fstype: ext4
 mountOptions:
   - discard
