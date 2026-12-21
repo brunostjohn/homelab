@@ -1,4 +1,6 @@
 # Tetragon eBPF In-Kernel Runtime Security (replaces heavy Falco!)
+crds:
+  installMethod: "helm"
 tetragon:
   enablePolicyFilter: true
   enableProcessCred: true
