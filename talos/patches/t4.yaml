@@ -13,6 +13,7 @@ labels:
   topology.kubernetes.io/zone: s7
   homelab.zefirsroyal.cloud/gpu: nvidia-pascal
   homelab.zefirsroyal.cloud/bare-metal: "true"
+  homelab/avx2: "true"
 ---
 apiVersion: v1alpha1
 kind: LinkAliasConfig

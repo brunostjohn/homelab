@@ -10,6 +10,7 @@ labels:
   topology.kubernetes.io/zone: s2
   homelab.zefirsroyal.cloud/storage-piraeus: "true"
   homelab.zefirsroyal.cloud/dmz-edge: "true"
+  homelab/avx2: "true"
 ---
 apiVersion: v1alpha1
 kind: LinkAliasConfig
