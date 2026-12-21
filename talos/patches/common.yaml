@@ -35,8 +35,8 @@ kind: TimeSyncConfig
 enabled: true
 ntp:
   servers:
-    - 10.0.0.1
     - time.cloudflare.com
+    - pool.ntp.org
 ---
 apiVersion: v1alpha1
 kind: ResolverConfig
