@@ -7,7 +7,7 @@ lapi:
     type: Recreate
   env:
     - name: COLLECTIONS
-      value: "crowdsecurity/envoy crowdsecurity/http-cve crowdsecurity/base-http-scenarios crowdsecurity/appsec-virtual-patching crowdsecurity/appsec-generic-rules"
+      value: "crowdsecurity/http-cve crowdsecurity/base-http-scenarios crowdsecurity/appsec-virtual-patching crowdsecurity/appsec-generic-rules"
   persistentVolume:
     data:
       enabled: true
@@ -34,7 +34,7 @@ agent:
       program: infrared
   env:
     - name: COLLECTIONS
-      value: "crowdsecurity/envoy crowdsecurity/http-cve crowdsecurity/base-http-scenarios"
+      value: "crowdsecurity/http-cve crowdsecurity/base-http-scenarios"
   resources:
     requests:
       cpu: 50m

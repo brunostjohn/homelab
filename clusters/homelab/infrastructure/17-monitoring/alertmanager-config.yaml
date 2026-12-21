@@ -1,0 +1,59 @@
+# Declarative AlertmanagerConfig:
+#   - Watchdog -> Healthchecks.io dead-man's switch (every 5m)
+#   - severity=critical -> Discord #homelab-critical
+#   - severity=warning  -> Discord #homelab-ops
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: AlertmanagerConfig
+metadata:
+  name: homelab-alertmanager-routing
+  namespace: monitoring
+  labels:
+    homelab.zefirsroyal.cloud/alertmanager: "true"
+spec:
+  route:
+    groupBy: ["alertname", "namespace", "severity"]
+    groupWait: 30s
+    groupInterval: 5m
+    repeatInterval: 4h
+    receiver: "discord-ops"
+    routes:
+      - matchers:
+          - name: alertname
+            value: Watchdog
+        receiver: "healthchecks-watchdog"
+        groupWait: 10s
+        groupInterval: 1m
+        repeatInterval: 5m
+      - matchers:
+          - name: severity
+            value: critical
+        receiver: "discord-critical"
+        repeatInterval: 1h
+      - matchers:
+          - name: severity
+            value: warning
+        receiver: "discord-ops"
+        repeatInterval: 4h
+  receivers:
+    - name: "healthchecks-watchdog"
+      webhookConfigs:
+        - urlSecret:
+            name: discord-webhooks
+            key: HEALTHCHECKS_ALERTMANAGER_URL
+          sendResolved: false
+    - name: "discord-critical"
+      discordConfigs:
+        - apiURL:
+            name: discord-webhooks
+            key: CRITICAL_WEBHOOK_URL
+          sendResolved: true
+          title: '[{{ .Status | toUpper }}] {{ .CommonLabels.alertname }} ({{ .CommonLabels.namespace }})'
+          message: '{{ range .Alerts }}{{ .Annotations.summary }}{{ if .Annotations.description }} — {{ .Annotations.description }}{{ end }}{{ "\n" }}{{ end }}'
+    - name: "discord-ops"
+      discordConfigs:
+        - apiURL:
+            name: discord-webhooks
+            key: OPS_WEBHOOK_URL
+          sendResolved: true
+          title: '[{{ .Status | toUpper }}] {{ .CommonLabels.alertname }} ({{ .CommonLabels.namespace }})'
+          message: '{{ range .Alerts }}{{ .Annotations.summary }}{{ if .Annotations.description }} — {{ .Annotations.description }}{{ end }}{{ "\n" }}{{ end }}'
