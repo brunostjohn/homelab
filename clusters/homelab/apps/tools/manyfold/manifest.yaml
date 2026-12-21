@@ -65,7 +65,7 @@ spec:
       initContainers:
         - name: fix-run-perms
           image: docker.io/library/busybox:1.37
-          command: ["sh", "-c", "chown 568:568 /run && chmod 0755 /run"]
+          command: ["sh", "-c", "chown 568:568 /run /tmp && chmod 0755 /run && chmod 1777 /tmp"]
           securityContext:
             runAsNonRoot: false
             runAsUser: 0
@@ -77,6 +77,8 @@ spec:
           volumeMounts:
             - name: run
               mountPath: /run
+            - name: tmp
+              mountPath: /tmp
       containers:
         - name: manyfold
           image: ghcr.io/manyfold3d/manyfold:0.139.0
@@ -84,6 +86,10 @@ spec:
             - name: http
               containerPort: 3214
           env:
+            - name: HOME
+              value: "/tmp"
+            - name: TMPDIR
+              value: "/tmp"
             - name: REDIS_URL
               value: "redis://dragonfly.databases.svc.cluster.local:6379/11"
             - name: DATABASE_URL
