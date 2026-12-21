@@ -6,6 +6,11 @@ kubeProxyReplacement: true
 k8sServiceHost: 127.0.0.1
 k8sServicePort: 7445
 
+# Required for gVisor (runsc) pods: gVisor's userspace netstack bypasses host cgroup socketLB,
+# so pod ClusterIP translation must happen in tc BPF before egress policy evaluation.
+socketLB:
+  hostNamespaceOnly: true
+
 cgroup:
   autoMount:
     enabled: false
