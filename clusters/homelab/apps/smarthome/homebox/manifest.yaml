@@ -63,6 +63,9 @@ spec:
     spec:
       hostUsers: false
       automountServiceAccountToken: false
+      hostAliases:
+        - ip: "10.96.254.43"
+          hostnames: ["auth.zefirsroyal.cloud"]
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532

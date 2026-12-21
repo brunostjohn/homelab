@@ -84,6 +84,9 @@ spec:
         app.kubernetes.io/name: romm
     spec:
       automountServiceAccountToken: false
+      hostAliases:
+        - ip: "10.96.254.43"
+          hostnames: ["auth.zefirsroyal.cloud"]
       securityContext:
         seccompProfile:
           type: RuntimeDefault
