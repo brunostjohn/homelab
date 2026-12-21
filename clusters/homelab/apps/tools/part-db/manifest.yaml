@@ -63,6 +63,21 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
+      initContainers:
+        - name: fix-perms
+          image: docker.io/library/busybox:1.37
+          command: ["sh", "-c", "mkdir -p /data/db /data/uploads /data/media && chown -R 33:33 /data"]
+          securityContext:
+            runAsNonRoot: false
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+              add: ["CHOWN", "FOWNER"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
       containers:
         - name: part-db
           image: docker.io/jbtronics/part-db1:v2.20.7
