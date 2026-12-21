@@ -55,6 +55,10 @@ spec:
               mountPath: /tmp
             - name: cache
               mountPath: /var/cache/nginx
+            - name: confd
+              mountPath: /etc/nginx/conf.d
+            - name: run
+              mountPath: /var/run
       volumes:
         - name: tmp
           emptyDir:
@@ -62,6 +66,12 @@ spec:
         - name: cache
           emptyDir:
             sizeLimit: 32Mi
+        - name: confd
+          emptyDir:
+            sizeLimit: 4Mi
+        - name: run
+          emptyDir:
+            sizeLimit: 4Mi
 ---
 apiVersion: v1
 kind: Service

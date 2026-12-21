@@ -9,7 +9,8 @@ metadata:
   name: postgres-core
   namespace: databases
 spec:
-  instances: 3
+  # 2 instances across t1 + t2 (RPO 0 sync standby) while t3 SSD is degraded; restore to 3 after t3 SSD swap
+  instances: 2
   imageName: docker.io/tensorchord/cloudnative-vectorchord:18.6-1.1.1
   primaryUpdateStrategy: unsupervised
   failoverDelay: 0
