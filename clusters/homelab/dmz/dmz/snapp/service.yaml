@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: snapp
+  namespace: dmz
+spec:
+  selector:
+    app.kubernetes.io/name: snapp
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http

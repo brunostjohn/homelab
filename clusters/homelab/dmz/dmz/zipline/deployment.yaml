@@ -1,0 +1,110 @@
+# Hardened 100% Stateless Zipline v4 (ZERO PVCs! S3 dmz-zipline + isolated postgres-dmz)
+# Sandboxed under gVisor (user-space kernel) + Linux User Namespaces (hostUsers: false)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: zipline
+  namespace: dmz
+  labels:
+    app.kubernetes.io/name: zipline
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: zipline
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: zipline
+    spec:
+      runtimeClassName: gvisor
+      hostUsers: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: zipline
+          image: ghcr.io/diced/zipline:4.8.4
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            - name: CORE_HOSTNAME
+              value: "0.0.0.0"
+            - name: CORE_PORT
+              value: "3000"
+            - name: CORE_RETURN_HTTPS_URLS
+              value: "true"
+            - name: CORE_TRUST_PROXIES
+              value: "true"
+            - name: DATASOURCE_TYPE
+              value: "s3"
+            - name: DATASOURCE_S3_BUCKET
+              value: "dmz-zipline"
+            - name: DATASOURCE_S3_ENDPOINT
+              value: "http://s3.storage.svc.cluster.local:8333"
+            - name: DATASOURCE_S3_FORCE_PATH_STYLE
+              value: "true"
+            - name: DATASOURCE_S3_REGION
+              value: "us-east-1"
+            - name: DATASOURCE_S3_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: zipline-s3
+                  key: AWS_ACCESS_KEY_ID
+            - name: DATASOURCE_S3_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: zipline-s3
+                  key: AWS_SECRET_ACCESS_KEY
+            - name: OAUTH_OIDC_AUTHORIZE_URL
+              value: "https://auth.zefirsroyal.cloud/application/o/authorize/"
+            - name: OAUTH_OIDC_CLIENT_ID
+              value: "3dxq8KYfvMaGVsne689CiWHGudTtHMjRBGCtmGwR"
+            - name: OAUTH_OIDC_TOKEN_URL
+              value: "https://auth.zefirsroyal.cloud/application/o/token/"
+            - name: OAUTH_OIDC_USERINFO_URL
+              value: "https://auth.zefirsroyal.cloud/application/o/userinfo/"
+          envFrom:
+            - secretRef:
+                name: zipline-secrets
+          readinessProbe:
+            httpGet:
+              path: /api/healthcheck
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/healthcheck
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 192Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi

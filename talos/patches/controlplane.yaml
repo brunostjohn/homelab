@@ -60,6 +60,10 @@ extraArgs:
   bind-address: 0.0.0.0
 ---
 apiVersion: v1alpha1
+kind: KubeProxyConfig
+enabled: false
+---
+apiVersion: v1alpha1
 kind: RoutingRuleConfig
 name: "50"
 src: 10.50.0.0/24
