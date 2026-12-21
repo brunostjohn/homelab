@@ -35,6 +35,15 @@ spec:
       max_connections: "100"
       random_page_cost: "1.1"
       wal_compression: "zstd"
+      min_wal_size: "128MB"
+      max_wal_size: "512MB"
+      max_slot_wal_keep_size: "1GB"
+      checkpoint_completion_target: "0.9"
+      autovacuum_vacuum_scale_factor: "0.05"
+      autovacuum_analyze_scale_factor: "0.02"
+      autovacuum_vacuum_cost_limit: "600"
+      autovacuum_vacuum_cost_delay: "5ms"
+      autovacuum_naptime: "30s"
   backup:
     retentionPolicy: "7d"
     barmanObjectStore:
