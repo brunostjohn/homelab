@@ -1,0 +1,61 @@
+# Authentik 2026.11.1 (Tier-1 Identity Provider)
+# - 3 server replicas + 2 worker replicas + PDB + Guaranteed QoS + homelab-critical
+# - Backed by CNPG PG 18 (postgres-core-rw.databases) + Dragonfly (dragonfly.databases)
+# - Secrets synced from Infisical homelab-core:/identity/authentik -> authentik-secrets
+global:
+  priorityClassName: homelab-critical
+  envFrom:
+    - secretRef:
+        name: authentik-secrets
+
+authentik:
+  postgresql:
+    host: postgres-core-rw.databases.svc.cluster.local
+    port: 5432
+    name: authentik
+    user: authentik
+  redis:
+    host: dragonfly.databases.svc.cluster.local
+    port: 6379
+    db: 1
+
+server:
+  replicas: 3
+  pdb:
+    enabled: true
+    minAvailable: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/component: server
+                app.kubernetes.io/name: authentik
+            topologyKey: topology.kubernetes.io/zone
+
+worker:
+  replicas: 2
+  pdb:
+    enabled: true
+    minAvailable: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+
+postgresql:
+  enabled: false
+redis:
+  enabled: false

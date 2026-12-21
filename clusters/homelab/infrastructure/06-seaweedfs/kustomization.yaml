@@ -1,0 +1,15 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: storage
+
+helmCharts:
+  - name: seaweedfs
+    repo: https://seaweedfs.github.io/seaweedfs/helm
+    version: 4.59.0
+    releaseName: seaweedfs
+    namespace: storage
+    valuesFile: values.yaml
+
+resources:
+  - s3-service-alias.yaml
+  - netpol.yaml

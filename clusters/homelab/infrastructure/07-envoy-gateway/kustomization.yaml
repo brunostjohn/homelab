@@ -1,0 +1,15 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: networking
+
+helmCharts:
+  - name: gateway-helm
+    repo: oci://docker.io/envoyproxy
+    version: v1.10.1
+    releaseName: envoy-gateway
+    namespace: networking
+    valuesFile: values.yaml
+
+resources:
+  - gateways.yaml
+  - policies.yaml

@@ -1,0 +1,77 @@
+# Cilium 1.20.6 for Talos v1.14.8 (KubePrism HA API + kube-proxy replacement + WireGuard + Hubble + Dual-VLAN L2)
+ipam:
+  mode: kubernetes
+
+kubeProxyReplacement: true
+k8sServiceHost: 127.0.0.1
+k8sServicePort: 7445
+
+cgroup:
+  autoMount:
+    enabled: false
+  hostRoot: /sys/fs/cgroup
+
+securityContext:
+  capabilities:
+    ciliumAgent:
+      - CHOWN
+      - KILL
+      - NET_ADMIN
+      - NET_RAW
+      - IPC_LOCK
+      - SYS_ADMIN
+      - SYS_RESOURCE
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    cleanCiliumState:
+      - NET_ADMIN
+      - SYS_ADMIN
+      - SYS_RESOURCE
+
+# Transparent WireGuard encryption between all nodes
+encryption:
+  enabled: true
+  type: wireguard
+  nodeEncryption: false
+
+# Dual-VLAN L2 announcements: net0 (VLAN 2 Servers 10.0.30.x) & net0.50 (VLAN 50 DMZ 10.50.0.x)
+l2announcements:
+  enabled: true
+externalIPs:
+  enabled: true
+devices: "eth0 net0.50"
+
+# Raise lease client QPS for smooth L2 announcements
+k8sClientRateLimit:
+  qps: 50
+  burst: 100
+
+operator:
+  replicas: 2
+  prometheus:
+    enabled: true
+
+prometheus:
+  enabled: true
+
+hubble:
+  enabled: true
+  relay:
+    enabled: true
+  ui:
+    enabled: true
+  metrics:
+    enabled:
+      - dns:query;ignoreAAAA
+      - drop
+      - tcp
+      - flow
+      - icmp
+      - httpV2:exemplars=true;labelsContext=source_ip,source_namespace,source_workload,destination_ip,destination_namespace,destination_workload,traffic_direction
+    enableOpenMetrics: true
+
+# Enable Cilium Host Firewall & Gateway API clean coexistence (Envoy Gateway owns Gateway API)
+gatewayAPI:
+  enabled: false

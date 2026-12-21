@@ -1,0 +1,96 @@
+# Daily age-encrypted Talos etcd snapshot -> SeaweedFS (backups-talos-etcd)
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: talos-backup
+  namespace: gitops
+---
+apiVersion: talos.dev/v1alpha1
+kind: ServiceAccount
+metadata:
+  name: talos-backup
+  namespace: gitops
+spec:
+  roles:
+    - os:etcd:backup
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: talos-backup
+  namespace: gitops
+spec:
+  schedule: "15 3 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          serviceAccountName: talos-backup
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: talos-backup
+              image: ghcr.io/siderolabs/talos-backup:v0.1.0-beta.2
+              env:
+                - name: CLUSTER_NAME
+                  value: homelab
+                - name: CUSTOM_S3_ENDPOINT
+                  value: "http://s3.storage.svc.cluster.local:8333"
+                - name: BUCKET
+                  value: backups-talos-etcd
+                - name: S3_PREFIX
+                  value: etcd
+                - name: AWS_REGION
+                  value: us-east-1
+                - name: USE_PATH_STYLE
+                  value: "true"
+                - name: DISABLE_COMPRESSION
+                  value: "false"
+                - name: AGE_X25519_PUBLIC_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: talos-backup-age
+                      key: AGE_PUBLIC_KEY
+                - name: AWS_ACCESS_KEY_ID
+                  valueFrom:
+                    secretKeyRef:
+                      name: talos-backup-s3
+                      key: AWS_ACCESS_KEY_ID
+                - name: AWS_SECRET_ACCESS_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: talos-backup-s3
+                      key: AWS_SECRET_ACCESS_KEY
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 25m
+                  memory: 64Mi
+                limits:
+                  memory: 256Mi
+              volumeMounts:
+                - name: talos-secrets
+                  mountPath: /var/run/secrets/talos.dev
+                  readOnly: true
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: talos-secrets
+              secret:
+                secretName: talos-backup-secrets
+            - name: tmp
+              emptyDir:
+                sizeLimit: 256Mi

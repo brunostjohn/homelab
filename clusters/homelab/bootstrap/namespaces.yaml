@@ -1,0 +1,135 @@
+# Clean 17-namespace architecture with explicit Pod Security Admission (PSS)
+# and expose-public gateway route isolation (ONLY dmz & game-servers may bind public-gateway!)
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: storage
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+    homelab.zefirsroyal.cloud/tier: platform
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: networking
+  labels:
+    pod-security.kubernetes.io/enforce: baseline
+    homelab.zefirsroyal.cloud/tier: platform
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: security
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+    homelab.zefirsroyal.cloud/tier: platform
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: gitops
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    homelab.zefirsroyal.cloud/tier: platform
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+    homelab.zefirsroyal.cloud/tier: platform
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: databases
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    homelab.zefirsroyal.cloud/tier: tier1
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: databases-dmz
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    homelab.zefirsroyal.cloud/tier: dmz-data
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: identity
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    homelab.zefirsroyal.cloud/tier: tier1
+    homelab.zefirsroyal.cloud/tetragon-enforce: "sigkill"
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: smarthome
+  labels:
+    pod-security.kubernetes.io/enforce: baseline
+    homelab.zefirsroyal.cloud/tier: tier1
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: media
+  labels:
+    pod-security.kubernetes.io/enforce: baseline
+    homelab.zefirsroyal.cloud/tier: tier2
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: personal
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    homelab.zefirsroyal.cloud/tier: tier2
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ai
+  labels:
+    pod-security.kubernetes.io/enforce: baseline
+    homelab.zefirsroyal.cloud/tier: tier2
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: tools
+  labels:
+    pod-security.kubernetes.io/enforce: baseline
+    homelab.zefirsroyal.cloud/tier: tier2
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: rakazo
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    homelab.zefirsroyal.cloud/tier: tier2
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: dmz
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    expose-public: "true"
+    homelab.zefirsroyal.cloud/tier: dmz
+    homelab.zefirsroyal.cloud/tetragon-enforce: "sigkill"
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: game-servers
+  labels:
+    pod-security.kubernetes.io/enforce: baseline
+    expose-public: "true"
+    homelab.zefirsroyal.cloud/tier: dmz
+    homelab.zefirsroyal.cloud/tetragon-enforce: "sigkill"

@@ -1,0 +1,39 @@
+# Lock Infisical Operator egress strictly to eu.infisical.com:443, CoreDNS, and kube-apiserver!
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: infisical-operator-lockdown
+  namespace: security
+spec:
+  endpointSelector:
+    matchLabels:
+      control-plane: controller-manager
+  ingress:
+    - fromEntities:
+        - cluster
+      toPorts:
+        - ports:
+            - port: "8443"
+              protocol: TCP
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+          rules:
+            dns:
+              - matchName: eu.infisical.com
+    - toEntities:
+        - kube-apiserver
+    - toFQDNs:
+        - matchName: eu.infisical.com
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP

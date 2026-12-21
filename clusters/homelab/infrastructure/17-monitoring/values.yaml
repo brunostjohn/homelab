@@ -1,0 +1,77 @@
+# Zero-Noise Monitoring Stack on x86 (15d / 15GB hard cap, Discord #homelab-critical + #homelab-ops + Healthchecks.io Watchdog)
+defaultRules:
+  create: true
+  disabled:
+    CPUThrottlingHigh: true
+    KubeCPUOvercommit: true
+    KubeMemoryOvercommit: true
+    InfoInhibitor: true
+    KubeProxyDown: true
+
+kubeProxy:
+  enabled: false
+
+prometheus:
+  prometheusSpec:
+    retention: 15d
+    retentionSize: "15GB"
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: piraeus-ha
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 25Gi
+    resources:
+      requests:
+        cpu: 200m
+        memory: 1Gi
+      limits:
+        memory: 3Gi
+    additionalScrapeConfigs:
+      - job_name: liferaft-pis-node
+        static_configs:
+          - targets: ["10.0.10.51:9100", "10.0.10.52:9100"]
+      - job_name: liferaft-pis-blocky
+        static_configs:
+          - targets: ["10.0.10.51:4000", "10.0.10.52:4000"]
+      - job_name: liferaft-pis-gatus
+        static_configs:
+          - targets: ["10.0.10.51:8080", "10.0.10.52:8080"]
+
+alertmanager:
+  alertmanagerSpec:
+    replicas: 2
+    storage:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: piraeus-ha
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 2Gi
+    alertmanagerConfigSelector:
+      matchLabels:
+        homelab.zefirsroyal.cloud/alertmanager: "true"
+
+grafana:
+  admin:
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
+  persistence:
+    enabled: true
+    storageClassName: piraeus-ha
+    size: 5Gi
+  additionalDataSources:
+    - name: VictoriaLogs
+      type: victoriametrics-logs-datasource
+      url: http://victorialogs-victoria-logs-single-server.monitoring.svc.cluster.local:9428
+      access: proxy
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi

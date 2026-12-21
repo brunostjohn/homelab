@@ -1,0 +1,28 @@
+# 3-Node HA RabbitMQ Cluster via official upstream RabbitMQ Cluster Operator (zero Bitnami!)
+apiVersion: rabbitmq.com/v1beta1
+kind: RabbitmqCluster
+metadata:
+  name: rabbitmq
+  namespace: databases
+spec:
+  replicas: 3
+  image: rabbitmq:4.1-management-alpine
+  persistence:
+    storageClassName: local-path
+    storage: 5Gi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: rabbitmq
+            topologyKey: topology.kubernetes.io/zone

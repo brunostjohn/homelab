@@ -1,0 +1,67 @@
+# Control-plane hardening (t1, t2, t3): Piraeus DRBD9, VLAN 50 source routing, API audit logging, allow workload scheduling
+---
+machine:
+  kernel:
+    modules:
+      - name: drbd
+        parameters:
+          - usermode_helper=disabled
+      - name: drbd_transport_tcp
+      - name: dm_thin_pool
+      - name: dm_snapshot
+      - name: dm_crypt
+cluster:
+  etcd:
+    advertisedSubnets:
+      - 10.0.20.0/24
+    extraArgs:
+      listen-metrics-urls: http://0.0.0.0:2381
+---
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+nodeIP:
+  validSubnets:
+    - 10.0.20.0/24
+taints:
+  $patch: delete
+---
+apiVersion: v1alpha1
+kind: KubeAuditPolicyConfig
+configuration:
+  apiVersion: audit.k8s.io/v1
+  kind: Policy
+  omitStages:
+    - RequestReceived
+  rules:
+    - level: Metadata
+      resources:
+        - group: ""
+          resources: ["secrets", "pods/exec", "pods/attach", "pods/portforward"]
+    - level: Request
+      resources:
+        - group: "rbac.authorization.k8s.io"
+          resources: ["clusterroles", "clusterrolebindings", "roles", "rolebindings"]
+        - group: "admissionregistration.k8s.io"
+          resources: ["validatingadmissionpolicies", "validatingadmissionpolicybindings"]
+    - level: Metadata
+      namespaces: ["dmz", "game-servers", "databases-dmz", "identity", "security"]
+      verbs: ["create", "update", "patch", "delete"]
+    - level: None
+---
+apiVersion: v1alpha1
+kind: KubeControllerManagerConfig
+extraArgs:
+  bind-address: 0.0.0.0
+  terminated-pod-gc-threshold: "50"
+---
+apiVersion: v1alpha1
+kind: KubeSchedulerConfig
+extraArgs:
+  bind-address: 0.0.0.0
+---
+apiVersion: v1alpha1
+kind: RoutingRuleConfig
+name: "50"
+src: 10.50.0.0/24
+table: "50"
+action: unicast

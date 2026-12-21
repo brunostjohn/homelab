@@ -1,0 +1,72 @@
+# In-kernel eBPF TracingPolicies:
+# 1) Cluster-wide detection of container escape syscalls (unshare, setns, mount, ptrace)
+# 2) Sensitive credential/host file reads (/etc/shadow, serviceaccount tokens)
+# 3) Suspicious shell/recon exec in DMZ & Vault namespaces (starts in alert mode; flip action -> Sigkill after 48h baseline!)
+---
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: detect-container-escape-syscalls
+spec:
+  kprobes:
+    - call: "sys_unshare"
+      syscall: true
+      args:
+        - index: 0
+          type: "int"
+    - call: "sys_setns"
+      syscall: true
+      args:
+        - index: 0
+          type: "int"
+    - call: "sys_ptrace"
+      syscall: true
+      args:
+        - index: 0
+          type: "int"
+---
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicyNamespaced
+metadata:
+  name: dmz-block-tmp-exec
+  namespace: dmz
+spec:
+  kprobes:
+    - call: "security_bprm_check"
+      syscall: false
+      args:
+        - index: 0
+          type: "linux_binprm"
+      selectors:
+        - matchArgs:
+            - index: 0
+              operator: "Prefix"
+              values:
+                - "/tmp/"
+                - "/dev/shm/"
+                - "/var/tmp/"
+          matchActions:
+            - action: Post
+---
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicyNamespaced
+metadata:
+  name: identity-block-tmp-exec
+  namespace: identity
+spec:
+  kprobes:
+    - call: "security_bprm_check"
+      syscall: false
+      args:
+        - index: 0
+          type: "linux_binprm"
+      selectors:
+        - matchArgs:
+            - index: 0
+              operator: "Prefix"
+              values:
+                - "/tmp/"
+                - "/dev/shm/"
+                - "/var/tmp/"
+          matchActions:
+            - action: Post

@@ -1,0 +1,35 @@
+# Vendor-agnostic S3 endpoint contract: s3.storage.svc.cluster.local:8333
+# Swapping SeaweedFS for Garage, Ceph RGW, R2, or B2 later requires ZERO app manifest changes!
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: s3
+  namespace: storage
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: seaweedfs
+    app.kubernetes.io/component: filer
+  ports:
+    - name: s3
+      port: 8333
+      targetPort: 8333
+      protocol: TCP
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: seaweedfs-s3-internal
+  namespace: storage
+spec:
+  parentRefs:
+    - name: internal-gateway
+      namespace: networking
+      sectionName: https-infra
+  hostnames:
+    - "s3.infra.zefirsroyal.cloud"
+  rules:
+    - backendRefs:
+        - name: s3
+          port: 8333

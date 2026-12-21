@@ -1,0 +1,106 @@
+# Zero-overhead native Kubernetes CEL ValidatingAdmissionPolicies (replaces Kyverno!)
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: disallow-latest-image-tag
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  validations:
+    - expression: >-
+        object.spec.containers.all(c, !c.image.endsWith(':latest') && (c.image.contains(':') || c.image.contains('@sha256:')))
+      message: "Container images must pin an explicit version tag or @sha256 digest (never :latest)."
+    - expression: >-
+        !has(object.spec.initContainers) || object.spec.initContainers.all(c, !c.image.endsWith(':latest') && (c.image.contains(':') || c.image.contains('@sha256:')))
+      message: "InitContainer images must pin an explicit version tag or @sha256 digest (never :latest)."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: disallow-latest-image-tag-binding
+spec:
+  policyName: disallow-latest-image-tag
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchExpressions:
+        - key: homelab.zefirsroyal.cloud/tier
+          operator: In
+          values: ["tier1", "tier2", "dmz", "dmz-data"]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: require-no-automount-sa-token
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  validations:
+    - expression: >-
+        (has(object.metadata.labels) && ('homelab.zefirsroyal.cloud/needs-k8s-api' in object.metadata.labels) && object.metadata.labels['homelab.zefirsroyal.cloud/needs-k8s-api'] == 'true')
+        || (has(object.spec.automountServiceAccountToken) && object.spec.automountServiceAccountToken == false)
+      message: "App pods must set automountServiceAccountToken: false (unless explicitly labeled homelab.zefirsroyal.cloud/needs-k8s-api=true)."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: require-no-automount-sa-token-binding
+spec:
+  policyName: require-no-automount-sa-token
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchExpressions:
+        - key: homelab.zefirsroyal.cloud/tier
+          operator: In
+          values: ["tier2", "dmz"]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: require-dmz-gvisor-and-userns
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  validations:
+    - expression: "has(object.spec.runtimeClassName) && object.spec.runtimeClassName == 'gvisor'"
+      message: "All pods in the public HTTP dmz namespace MUST run under runtimeClassName: gvisor."
+    - expression: "has(object.spec.hostUsers) && object.spec.hostUsers == false"
+      message: "All pods in the public HTTP dmz namespace MUST isolate Linux user namespaces (hostUsers: false)."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: require-dmz-gvisor-and-userns-binding
+spec:
+  policyName: require-dmz-gvisor-and-userns
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: dmz
+---
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata:
+  name: gvisor
+handler: gvisor
+scheduling:
+  nodeSelector:
+    homelab.zefirsroyal.cloud/dmz-edge: "true"

@@ -1,0 +1,25 @@
+# Default-deny all ingress & egress in the target namespace.
+# Explicitly permits ONLY CoreDNS UDP/TCP 53 so workloads can resolve names;
+# every app must define explicit CiliumNetworkPolicy allowlists for its real peers.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: default-deny-all
+spec:
+  endpointSelector: {}
+  ingress:
+    - {}
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+          rules:
+            dns:
+              - matchPattern: "*"

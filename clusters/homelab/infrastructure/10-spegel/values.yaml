@@ -1,0 +1,7 @@
+# Spegel P2P container image cache across t1-t4 (zero Docker Hub rate limits, 10GbE pulls)
+spegel:
+  containerdSock: /run/containerd/containerd.sock
+  containerdRegistryConfigPath: /etc/cri/conf.d/hosts
+  prependExisting: true
+serviceMonitor:
+  enabled: false

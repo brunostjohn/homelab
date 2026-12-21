@@ -1,0 +1,176 @@
+# Common Talos v1.14.8 hardening, NTP, DNS, Zigbee udev, UserNS, and Host Firewall
+---
+machine:
+  kernel:
+    modules:
+      - name: ch341
+      - name: cp210x
+      - name: cdc_acm
+      - name: ftdi_sio
+  udev:
+    rules:
+      - SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", SYMLINK+="zigbee", MODE="0660", GROUP="20"
+      - SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", SYMLINK+="zigbee", MODE="0660", GROUP="20"
+      - SUBSYSTEM=="tty", ATTRS{idVendor}=="0451", SYMLINK+="zigbee", MODE="0660", GROUP="20"
+  sysctls:
+    user.max_user_namespaces: "15000"
+    kernel.kptr_restrict: "2"
+    kernel.dmesg_restrict: "1"
+    kernel.unprivileged_bpf_disabled: "1"
+    fs.protected_hardlinks: "1"
+    fs.protected_symlinks: "1"
+    fs.inotify.max_user_watches: "524288"
+    fs.inotify.max_user_instances: "1024"
+    net.core.rmem_max: "16777216"
+    net.core.wmem_max: "16777216"
+    net.ipv4.conf.all.rp_filter: "2"
+    net.ipv4.conf.default.rp_filter: "2"
+  features:
+    rbac: true
+    apidCheckExtKeyUsage: true
+    diskQuotaSupport: true
+---
+apiVersion: v1alpha1
+kind: TimeSyncConfig
+enabled: true
+ntp:
+  servers:
+    - 10.0.0.1
+    - time.cloudflare.com
+---
+apiVersion: v1alpha1
+kind: ResolverConfig
+nameservers:
+  - address: 10.0.0.1
+  - address: 1.1.1.1
+searchDomains:
+  disableDefault: true
+hostDNS:
+  enabled: true
+  forwardKubeDNSToHost: false
+  resolveMemberNames: true
+---
+apiVersion: v1alpha1
+kind: KubeFlannelCNIConfig
+$patch: delete
+---
+apiVersion: v1alpha1
+kind: KubeProxyConfig
+$patch: delete
+---
+apiVersion: v1alpha1
+kind: KubeNetworkConfig
+dnsDomain: cluster.local
+podSubnets:
+  - 10.244.0.0/16
+serviceSubnets:
+  - 10.96.0.0/16
+---
+apiVersion: v1alpha1
+kind: KubeletConfig
+image: ghcr.io/siderolabs/kubelet:v1.37.1
+defaultRuntimeSeccompProfileEnabled: true
+config:
+  podPidsLimit: 4096
+  shutdownGracePeriod: 60s
+  shutdownGracePeriodCriticalPods: 20s
+  maxPods: 150
+  imageGCHighThresholdPercent: 75
+  imageGCLowThresholdPercent: 60
+  serverTLSBootstrap: true
+---
+apiVersion: v1alpha1
+kind: NetworkDefaultActionConfig
+ingress: block
+---
+apiVersion: v1alpha1
+kind: NetworkRuleConfig
+name: allow-cluster-internal-tcp
+portSelector:
+  ports:
+    - 2379-2381
+    - 3366-3367
+    - 4240
+    - 4244
+    - 5001
+    - 6443
+    - 7000-7999
+    - 9962-9964
+    - 10250
+    - 10257
+    - 10259
+    - 29999
+    - 50000-50001
+  protocol: tcp
+ingress:
+  - subnet: 10.0.20.0/24
+  - subnet: 10.244.0.0/16
+---
+apiVersion: v1alpha1
+kind: NetworkRuleConfig
+name: allow-cilium-udp-cluster
+portSelector:
+  ports:
+    - 8472
+    - 51871
+  protocol: udp
+ingress:
+  - subnet: 10.0.20.0/24
+---
+apiVersion: v1alpha1
+kind: NetworkRuleConfig
+name: allow-admin-and-liferaft-control
+portSelector:
+  ports:
+    - 6443
+    - 50000
+    - 50001
+  protocol: tcp
+ingress:
+  - subnet: 10.3.0.0/16
+  - subnet: 10.0.10.50/32
+  - subnet: 10.0.10.51/32
+  - subnet: 10.0.10.52/32
+  - subnet: 100.64.0.0/10
+---
+apiVersion: v1alpha1
+kind: NetworkRuleConfig
+name: allow-public-dmz-and-game-tcp
+portSelector:
+  ports:
+    - 443
+    - 6881
+    - 25565
+  protocol: tcp
+ingress:
+  - subnet: 0.0.0.0/0
+---
+apiVersion: v1alpha1
+kind: NetworkRuleConfig
+name: allow-public-game-and-torrent-udp
+portSelector:
+  ports:
+    - 6881
+    - 8211
+  protocol: udp
+ingress:
+  - subnet: 0.0.0.0/0
+---
+apiVersion: v1alpha1
+kind: NetworkRuleConfig
+name: allow-internal-lan-services-tcp
+portSelector:
+  ports:
+    - 80
+    - 139
+    - 389
+    - 445
+    - 636
+    - 1883
+    - 6052
+    - 8980
+    - 9100
+  protocol: tcp
+ingress:
+  - subnet: 10.0.0.0/8
+  - subnet: 100.64.0.0/10

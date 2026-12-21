@@ -1,0 +1,47 @@
+---
+apiVersion: v1alpha1
+kind: HostnameConfig
+auto: "off"
+hostname: t2
+---
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+labels:
+  topology.kubernetes.io/zone: s2
+  homelab.zefirsroyal.cloud/storage-piraeus: "true"
+  homelab.zefirsroyal.cloud/dmz-edge: "true"
+---
+apiVersion: v1alpha1
+kind: LinkAliasConfig
+name: net0
+selector:
+  match: mac(link.permanent_addr) == "bc:24:11:20:00:12"
+---
+apiVersion: v1alpha1
+kind: LinkConfig
+name: net0
+up: true
+mtu: 1500
+addresses:
+  - address: 10.0.20.12/16
+routes:
+  - gateway: 10.0.0.1
+---
+apiVersion: v1alpha1
+kind: Layer2VIPConfig
+name: 10.0.20.10
+link: net0
+---
+apiVersion: v1alpha1
+kind: VLANConfig
+name: net0.50
+vlanID: 50
+vlanMode: 802.1q
+parent: net0
+up: true
+mtu: 1500
+addresses:
+  - address: 10.50.0.112/24
+routes:
+  - gateway: 10.50.0.1
+    table: "50"
