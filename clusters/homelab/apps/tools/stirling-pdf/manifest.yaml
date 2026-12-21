@@ -55,6 +55,10 @@ spec:
     spec:
       hostUsers: false
       automountServiceAccountToken: false
+      hostAliases:
+        - ip: "10.96.254.43"
+          hostnames:
+            - "auth.zefirsroyal.cloud"
       securityContext:
         fsGroup: 1000
         fsGroupChangePolicy: OnRootMismatch
@@ -174,8 +178,9 @@ spec:
               protocol: TCP
     - toEndpoints:
         - matchLabels:
-            k8s:io.kubernetes.pod.namespace: identity
+            k8s:io.kubernetes.pod.namespace: networking
+            gateway.envoyproxy.io/owning-gateway-name: dmz-auth-gateway
       toPorts:
         - ports:
-            - port: "9000"
+            - port: "10443"
               protocol: TCP

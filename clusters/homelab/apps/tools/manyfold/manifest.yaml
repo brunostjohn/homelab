@@ -65,7 +65,7 @@ spec:
       initContainers:
         - name: fix-run-perms
           image: docker.io/library/busybox:1.37
-          command: ["sh", "-c", "chown 568:568 /run /tmp && chmod 0755 /run && chmod 1777 /tmp"]
+          command: ["sh", "-c", "chown 568:568 /run /tmp /app-tmp && chmod 0755 /run /app-tmp && chmod 1777 /tmp"]
           securityContext:
             runAsNonRoot: false
             runAsUser: 0
@@ -79,6 +79,8 @@ spec:
               mountPath: /run
             - name: tmp
               mountPath: /tmp
+            - name: app-tmp
+              mountPath: /app-tmp
       containers:
         - name: manyfold
           image: ghcr.io/manyfold3d/manyfold:0.139.0
@@ -119,6 +121,8 @@ spec:
               mountPath: /run
             - name: tmp
               mountPath: /tmp
+            - name: app-tmp
+              mountPath: /usr/src/app/tmp
       volumes:
         - name: libraries
           persistentVolumeClaim:
@@ -129,6 +133,9 @@ spec:
         - name: tmp
           emptyDir:
             sizeLimit: 128Mi
+        - name: app-tmp
+          emptyDir:
+            sizeLimit: 256Mi
 ---
 apiVersion: v1
 kind: Service
