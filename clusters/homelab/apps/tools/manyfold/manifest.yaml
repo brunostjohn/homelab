@@ -71,6 +71,8 @@ spec:
             - |
               cd /usr/src/app
               rm -f tmp/pids/server.pid
+              mkdir -m 0700 -p /tmp/app
+              export TMPDIR=/tmp/app
               mkdir -p tmp/pids tmp/cache tmp/shrine tmp/downloads
               bundle exec rails db:prepare:with_data
               bundle exec rake tmp:cache:clear
