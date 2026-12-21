@@ -66,7 +66,7 @@ spec:
       initContainers:
         - name: fix-perms
           image: docker.io/library/busybox:1.37
-          command: ["sh", "-c", "mkdir -p /data/db /data/uploads /data/media && chown -R 33:33 /data"]
+          command: ["sh", "-c", "mkdir -p /data/db /data/uploads /data/media && chown -R 33:33 /data /var/run/apache2 /var/lock/apache2"]
           securityContext:
             runAsNonRoot: false
             runAsUser: 0
@@ -78,6 +78,10 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /data
+            - name: apache-run
+              mountPath: /var/run/apache2
+            - name: apache-lock
+              mountPath: /var/lock/apache2
       containers:
         - name: part-db
           image: docker.io/jbtronics/part-db1:v2.20.7
@@ -137,10 +141,20 @@ spec:
             - name: data
               mountPath: /var/www/html/public/media
               subPath: media
+            - name: apache-run
+              mountPath: /var/run/apache2
+            - name: apache-lock
+              mountPath: /var/lock/apache2
       volumes:
         - name: data
           persistentVolumeClaim:
             claimName: part-db-data
+        - name: apache-run
+          emptyDir:
+            sizeLimit: 16Mi
+        - name: apache-lock
+          emptyDir:
+            sizeLimit: 16Mi
 ---
 apiVersion: v1
 kind: Service

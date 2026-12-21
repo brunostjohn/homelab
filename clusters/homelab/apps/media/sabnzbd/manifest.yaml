@@ -33,7 +33,6 @@ spec:
       labels:
         app.kubernetes.io/name: sabnzbd
     spec:
-      hostUsers: false
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
