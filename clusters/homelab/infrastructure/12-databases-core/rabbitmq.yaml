@@ -26,3 +26,22 @@ spec:
               matchLabels:
                 app.kubernetes.io/name: rabbitmq
             topologyKey: topology.kubernetes.io/zone
+  # RabbitMQ 4.1 removed the legacy /api/health/checks/reached-target-cluster-size endpoint
+  override:
+    statefulSet:
+      spec:
+        template:
+          spec:
+            containers:
+              - name: rabbitmq
+                startupProbe:
+                  httpGet: null
+                  exec:
+                    command:
+                      - rabbitmq-diagnostics
+                      - -q
+                      - check_running
+                  initialDelaySeconds: 15
+                  periodSeconds: 10
+                  failureThreshold: 30
+                  timeoutSeconds: 10
