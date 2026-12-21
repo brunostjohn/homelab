@@ -1,0 +1,174 @@
+# Linkwarden (links.zefirsroyal.cloud, 100% STATELESS ZERO PVCs! postgres-core + SeaweedFS S3 bucket linkwarden-assets)
+---
+apiVersion: secrets.infisical.com/v1alpha1
+kind: InfisicalSecret
+metadata:
+  name: linkwarden-secrets
+  namespace: personal
+spec:
+  hostAPI: https://eu.infisical.com/api
+  resyncInterval: 300
+  authentication:
+    universalAuth:
+      credentialsRef:
+        secretName: infisical-core-auth
+        secretNamespace: security
+      secretsScope:
+        projectSlug: homelab-core-zff-f
+        envSlug: prod
+        secretsPath: /personal/linkwarden
+  managedKubeSecretReferences:
+    - secretName: linkwarden-secrets
+      secretNamespace: personal
+      creationPolicy: Owner
+---
+apiVersion: secrets.infisical.com/v1alpha1
+kind: InfisicalSecret
+metadata:
+  name: linkwarden-s3
+  namespace: personal
+spec:
+  hostAPI: https://eu.infisical.com/api
+  resyncInterval: 300
+  authentication:
+    universalAuth:
+      credentialsRef:
+        secretName: infisical-core-auth
+        secretNamespace: security
+      secretsScope:
+        projectSlug: homelab-core-zff-f
+        envSlug: prod
+        secretsPath: /personal/linkwarden-s3
+  managedKubeSecretReferences:
+    - secretName: linkwarden-s3
+      secretNamespace: personal
+      creationPolicy: Owner
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: linkwarden
+  namespace: personal
+  labels:
+    app.kubernetes.io/name: linkwarden
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: linkwarden
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: linkwarden
+    spec:
+      hostUsers: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: linkwarden
+          image: ghcr.io/linkwarden/linkwarden:v2.17.0
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            - name: NEXTAUTH_URL
+              value: "https://links.zefirsroyal.cloud/api/v1/auth"
+            - name: NEXT_PUBLIC_DISABLE_REGISTRATION
+              value: "true"
+            - name: NEXT_PUBLIC_CREDENTIALS_ENABLED
+              value: "false"
+            - name: DISABLE_NEW_SSO_USERS
+              value: "false"
+            - name: NEXT_PUBLIC_AUTHENTIK_ENABLED
+              value: "true"
+            - name: AUTHENTIK_CUSTOM_NAME
+              value: "Zefir's Cloud"
+            - name: AUTHENTIK_ISSUER
+              value: "https://auth.zefirsroyal.cloud/application/o/linkwarden/"
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: linkwarden-secrets
+                  key: database-url
+            - name: NEXTAUTH_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: linkwarden-secrets
+                  key: nextauth-secret
+            - name: AUTHENTIK_CLIENT_ID
+              value: "linkwarden"
+            - name: AUTHENTIK_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: linkwarden-secrets
+                  key: authentik-client-secret
+            - name: SPACES_ENDPOINT
+              value: "http://s3.storage.svc.cluster.local:8333"
+            - name: SPACES_BUCKET_NAME
+              value: "app-linkwarden"
+            - name: SPACES_REGION
+              value: "us-east-1"
+            - name: SPACES_FORCE_PATH_STYLE
+              value: "true"
+            - name: SPACES_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: linkwarden-s3
+                  key: AWS_ACCESS_KEY_ID
+            - name: SPACES_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: linkwarden-s3
+                  key: AWS_SECRET_ACCESS_KEY
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              memory: 2Gi
+          volumeMounts:
+            - name: tmp
+              mountPath: /data/data
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: linkwarden
+  namespace: personal
+spec:
+  selector:
+    app.kubernetes.io/name: linkwarden
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: linkwarden
+  namespace: personal
+spec:
+  parentRefs:
+    - name: internal-gateway
+      namespace: networking
+      sectionName: https-zefirsroyal
+  hostnames:
+    - "links.zefirsroyal.cloud"
+  rules:
+    - backendRefs:
+        - name: linkwarden
+          port: 3000

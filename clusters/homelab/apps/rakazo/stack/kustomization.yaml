@@ -1,0 +1,28 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: rakazo
+
+resources:
+  - infisical.yaml
+  - storage.yaml
+  - config.yaml
+  - honcho-config.yaml
+  - computer-services.yaml
+  - embeddings.yaml
+  - proxy.yaml
+  - honcho-migration.yaml
+  - honcho.yaml
+  - migration.yaml
+  - api.yaml
+  - worker.yaml
+  - web.yaml
+  - httproute.yaml
+  - homeassistant-mcp.yaml
+  - kubernetes-mcp.yaml
+  - mail-bruno.yaml
+  - mealie-family.yaml
+  - ssh-mcp.yaml
+  - truenas-floof.yaml
+  - truenas-jabberwock.yaml
+  - log-metrics.yaml
+  - memory-monitoring.yaml
