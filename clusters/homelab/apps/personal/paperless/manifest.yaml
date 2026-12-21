@@ -264,13 +264,77 @@ spec:
           persistentVolumeClaim:
             claimName: paperless-media
         - name: export
-          nfs:
-            server: 10.0.3.5
-            path: /mnt/floofpool/paperless/export
+          persistentVolumeClaim:
+            claimName: paperless-export
         - name: consume
-          nfs:
-            server: 10.0.3.5
-            path: /mnt/floofpool/paperless/consume
+          persistentVolumeClaim:
+            claimName: paperless-consume
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: paperless-export-pv
+spec:
+  capacity:
+    storage: 50Gi
+  accessModes: ["ReadWriteMany"]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    namespace: personal
+    name: paperless-export
+  mountOptions: ["nfsvers=4.1", "hard", "noatime"]
+  nfs:
+    server: 10.0.3.5
+    path: /mnt/floofpool/paperless/export
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: paperless-export
+  namespace: personal
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  accessModes: ["ReadWriteMany"]
+  storageClassName: ""
+  volumeName: paperless-export-pv
+  resources:
+    requests:
+      storage: 50Gi
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: paperless-consume-pv
+spec:
+  capacity:
+    storage: 50Gi
+  accessModes: ["ReadWriteMany"]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    namespace: personal
+    name: paperless-consume
+  mountOptions: ["nfsvers=4.1", "hard", "noatime"]
+  nfs:
+    server: 10.0.3.5
+    path: /mnt/floofpool/paperless/consume
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: paperless-consume
+  namespace: personal
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  accessModes: ["ReadWriteMany"]
+  storageClassName: ""
+  volumeName: paperless-consume-pv
+  resources:
+    requests:
+      storage: 50Gi
 ---
 apiVersion: v1
 kind: Service
