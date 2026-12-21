@@ -9,6 +9,21 @@ spec:
   replicas: 3
   image: docker.dragonflydb.io/dragonflydb/dragonfly:v1.36.0
   priorityClassName: homelab-critical
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 999
+    runAsGroup: 999
+    fsGroup: 999
+    seccompProfile:
+      type: RuntimeDefault
+  containerSecurityContext:
+    runAsNonRoot: true
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+    seccompProfile:
+      type: RuntimeDefault
   resources:
     requests:
       cpu: 200m

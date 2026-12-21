@@ -11,6 +11,8 @@ master:
     type: persistentVolumeClaim
     size: 5Gi
     storageClass: piraeus-ha
+  logs:
+    type: emptyDir
   resources:
     requests:
       cpu: 50m
@@ -26,6 +28,8 @@ volume:
       size: 1Ti
       storageClass: floof-nfs
       maxVolumes: 0
+  logs:
+    type: emptyDir
   resources:
     requests:
       cpu: 100m
@@ -44,6 +48,8 @@ filer:
     type: persistentVolumeClaim
     size: 10Gi
     storageClass: piraeus-ha
+  logs:
+    type: emptyDir
   resources:
     requests:
       cpu: 100m

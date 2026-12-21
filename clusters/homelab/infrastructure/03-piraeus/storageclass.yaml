@@ -6,6 +6,8 @@ metadata:
   name: piraeus-ha
   annotations:
     storageclass.kubernetes.io/is-default-class: "true"
+    argocd.argoproj.io/compare-options: ServerSideDiff=false
+    argocd.argoproj.io/sync-options: ServerSideApply=false
 provisioner: linstor.csi.linbit.com
 allowVolumeExpansion: true
 reclaimPolicy: Retain
