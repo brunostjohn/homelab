@@ -72,7 +72,12 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            - name: prisma-client
+              mountPath: /app/node_modules/.prisma
       volumes:
         - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: prisma-client
           emptyDir:
             sizeLimit: 64Mi

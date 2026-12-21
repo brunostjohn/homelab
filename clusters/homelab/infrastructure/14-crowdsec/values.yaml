@@ -2,7 +2,9 @@
 container_runtime: containerd
 
 lapi:
-  replicas: 2
+  replicas: 1
+  strategy:
+    type: Recreate
   env:
     - name: COLLECTIONS
       value: "crowdsecurity/envoy crowdsecurity/http-cve crowdsecurity/base-http-scenarios crowdsecurity/appsec-virtual-patching crowdsecurity/appsec-generic-rules"
