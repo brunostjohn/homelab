@@ -203,6 +203,7 @@ spec:
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]
+              add: ["DAC_OVERRIDE", "FOWNER"]
           resources:
             requests:
               cpu: 10m
