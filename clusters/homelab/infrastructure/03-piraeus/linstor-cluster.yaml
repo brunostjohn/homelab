@@ -74,11 +74,19 @@ spec:
   podTemplate:
     spec:
       initContainers:
-        # Talos loads DRBD9 natively via siderolabs/drbd extension; skip kernel module loader!
+        # Talos loads DRBD9 natively via siderolabs/drbd extension and has no systemd!
         - name: drbd-module-loader
+          $patch: delete
+        - name: drbd-shutdown-guard
           $patch: delete
       volumes:
         - name: usr-src
           $patch: delete
         - name: lib-modules
+          $patch: delete
+        - name: run-systemd-system
+          $patch: delete
+        - name: run-drbd-shutdown-guard
+          $patch: delete
+        - name: systemd-bus-socket
           $patch: delete
