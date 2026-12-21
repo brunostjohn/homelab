@@ -1,0 +1,55 @@
+# SeaweedFS replacing custom-patched MinIO!
+# - Volume data stored on healthy ONLINE floofpool (floof-nfs, 14 TiB free — NOT degraded jabberwock!)
+# - Master & Filer metadata stored on 3-way HA SSD (piraeus-ha)
+# - Strict per-bucket S3 IAM loaded from secret seaweedfs-s3-iam (zero shared root keys!)
+global:
+  enableReplication: false
+
+master:
+  replicas: 1
+  data:
+    type: persistentVolumeClaim
+    size: 5Gi
+    storageClass: piraeus-ha
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+
+volume:
+  replicas: 1
+  dataDirs:
+    - name: data
+      type: persistentVolumeClaim
+      size: 1Ti
+      storageClass: floof-nfs
+      maxVolumes: 0
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+
+filer:
+  replicas: 1
+  s3:
+    enabled: true
+    enableAuth: true
+    existingConfigSecret: seaweedfs-s3-iam
+    port: 8333
+  data:
+    type: persistentVolumeClaim
+    size: 10Gi
+    storageClass: piraeus-ha
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+
+s3:
+  enabled: false

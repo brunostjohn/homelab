@@ -1,0 +1,42 @@
+# Self-managed Argo CD 3.6.6 (retains break-glass local admin account so Authentik outage never locks you out!)
+global:
+  domain: argocd.infra.zefirsroyal.cloud
+
+configs:
+  params:
+    server.insecure: true
+  cm:
+    kustomize.buildOptions: "--enable-helm --load-restrictor LoadRestrictionsNone"
+    admin.enabled: "true"
+    exec.enabled: "false"
+    statusbadge.enabled: "true"
+
+controller:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+
+repoServer:
+  replicas: 2
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+
+server:
+  replicas: 2
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
+
+applicationSet:
+  replicas: 1

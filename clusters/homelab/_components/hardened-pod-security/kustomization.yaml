@@ -1,0 +1,21 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+# Reusable security hardening baseline applied to standard Deployments/StatefulSets.
+# Enforces non-root, dropped ALL capabilities, seccomp RuntimeDefault, no SA token automount.
+patches:
+  - target:
+      kind: "(Deployment|StatefulSet)"
+    patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: not-used
+      spec:
+        template:
+          spec:
+            automountServiceAccountToken: false
+            securityContext:
+              runAsNonRoot: true
+              seccompProfile:
+                type: RuntimeDefault

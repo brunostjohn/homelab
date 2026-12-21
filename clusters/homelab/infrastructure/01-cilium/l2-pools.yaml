@@ -1,0 +1,58 @@
+# Dual-VLAN Cilium L2 LoadBalancer IP Pools & Interface-Pinned Announcements
+---
+apiVersion: cilium.io/v2alpha1
+kind: CiliumLoadBalancerIPPool
+metadata:
+  name: internal-lan-pool
+spec:
+  blocks:
+    - start: 10.0.30.10
+      stop: 10.0.30.199
+  serviceSelector:
+    matchExpressions:
+      - key: homelab.zefirsroyal.cloud/pool
+        operator: NotIn
+        values: ["dmz-vlan50"]
+---
+apiVersion: cilium.io/v2alpha1
+kind: CiliumL2AnnouncementPolicy
+metadata:
+  name: announce-internal-lan
+spec:
+  serviceSelector:
+    matchExpressions:
+      - key: homelab.zefirsroyal.cloud/pool
+        operator: NotIn
+        values: ["dmz-vlan50"]
+  interfaces:
+    - ^eth0$
+  externalIPs: true
+  loadBalancerIPs: true
+---
+apiVersion: cilium.io/v2alpha1
+kind: CiliumLoadBalancerIPPool
+metadata:
+  name: dmz-vlan50-pool
+spec:
+  blocks:
+    - start: 10.50.0.10
+      stop: 10.50.0.50
+  serviceSelector:
+    matchLabels:
+      homelab.zefirsroyal.cloud/pool: dmz-vlan50
+---
+apiVersion: cilium.io/v2alpha1
+kind: CiliumL2AnnouncementPolicy
+metadata:
+  name: announce-dmz-vlan50
+spec:
+  serviceSelector:
+    matchLabels:
+      homelab.zefirsroyal.cloud/pool: dmz-vlan50
+  nodeSelector:
+    matchLabels:
+      homelab.zefirsroyal.cloud/dmz-edge: "true"
+  interfaces:
+    - ^net0\.50$
+  externalIPs: true
+  loadBalancerIPs: true

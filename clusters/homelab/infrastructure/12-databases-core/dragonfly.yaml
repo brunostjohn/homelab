@@ -1,0 +1,38 @@
+# 3-Replica HA Dragonfly (Redis-compatible cache/broker) with Guaranteed QoS & PDB
+---
+apiVersion: dragonflydb.io/v1alpha1
+kind: Dragonfly
+metadata:
+  name: dragonfly
+  namespace: databases
+spec:
+  replicas: 3
+  image: docker.dragonflydb.io/dragonflydb/dragonfly:v1.36.0
+  priorityClassName: homelab-critical
+  resources:
+    requests:
+      cpu: 200m
+      memory: 1Gi
+    limits:
+      cpu: "2"
+      memory: 1Gi
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            labelSelector:
+              matchLabels:
+                app: dragonfly
+            topologyKey: topology.kubernetes.io/zone
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: dragonfly-pdb
+  namespace: databases
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: dragonfly

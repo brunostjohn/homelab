@@ -1,0 +1,25 @@
+# 3-Tier PriorityClasses protecting Smart Home, Identity, and Databases from OOM/eviction
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: homelab-critical
+value: 1000000
+globalDefault: false
+description: "Tier-1 critical services (Smart Home, Authentik, Vaultwarden, CNPG, Dragonfly, Gateways)."
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: homelab-standard
+value: 500000
+globalDefault: true
+description: "Tier-2 standard interactive workloads (Immich, Jellyfin, *arr, Personal, Tools, DMZ)."
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: homelab-batch
+value: 100000
+globalDefault: false
+description: "Preemptible heavy GPU/batch workloads (ComfyUI, Ollama, Bazel workers, Backups)."

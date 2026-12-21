@@ -1,0 +1,110 @@
+name: Validate GitOps Manifests & Secret Hygiene
+
+on:
+  pull_request:
+    branches: [main, talos-v2]
+  push:
+    branches: [main, talos-v2]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  gitleaks:
+    name: Secret Scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  validate:
+    name: Kustomize + Kubeconform + YAML Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install kustomize & kubeconform & yamllint
+        run: |
+          curl -sSL https://raw.githubusercontent.com/kubernetes-sigs/kustomize/master/hack/install_kustomize.sh | bash
+          sudo mv kustomize /usr/local/bin/
+          curl -sSL https://github.com/yannh/kubeconform/releases/latest/download/kubeconform-linux-amd64.tar.gz | tar -xz -C /tmp kubeconform
+          sudo mv /tmp/kubeconform /usr/local/bin/
+          pip install yamllint
+      - name: Run yamllint on clusters/ and talos/
+        run: yamllint -c .yamllint.yml clusters/ talos/ hosts/
+      - name: Build & Schema-Validate All Kustomize Overlays
+        run: |
+          set -euo pipefail
+          for dir in $(find clusters/homelab -name kustomization.yaml -not -path '*/_components/*' -exec dirname {} \; | sort); do
+            echo "==> Validating $dir"
+            kustomize build --enable-helm "$dir" | kubeconform -strict -ignore-missing-schemas -summary
+          done
+
+  pr-diff:
+    name: Render Kustomize Diff on PR
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout PR head
+        uses: actions/checkout@v4
+        with:
+          path: head
+      - name: Checkout base branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.base_ref }}
+          path: base
+      - name: Install kustomize
+        run: |
+          curl -sSL https://raw.githubusercontent.com/kubernetes-sigs/kustomize/master/hack/install_kustomize.sh | bash
+          sudo mv kustomize /usr/local/bin/
+      - name: Compute rendered YAML diff for changed overlays
+        id: diff
+        run: |
+          set -euo pipefail
+          CHANGED=$(git -C head diff --name-only origin/${{ github.base_ref }}...HEAD -- clusters/homelab || true)
+          if [ -z "$CHANGED" ]; then
+            echo "has_diff=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          DIRS=$(for f in $CHANGED; do
+            d=$(dirname "$f")
+            while [ "$d" != "." ] && [ "$d" != "/" ]; do
+              if [ -f "head/$d/kustomization.yaml" ] && [[ "$d" != *"/_components"* ]]; then
+                echo "$d"
+                break
+              fi
+              d=$(dirname "$d")
+            done
+          done | sort -u)
+          : > /tmp/rendered.diff
+          for d in $DIRS; do
+            kustomize build --enable-helm "base/$d" > /tmp/base.yaml 2>/dev/null || : > /tmp/base.yaml
+            kustomize build --enable-helm "head/$d" > /tmp/head.yaml 2>/dev/null || : > /tmp/head.yaml
+            echo "### \`$d\`" >> /tmp/rendered.diff
+            echo '```diff' >> /tmp/rendered.diff
+            diff -u /tmp/base.yaml /tmp/head.yaml | head -n 120 >> /tmp/rendered.diff || true
+            echo '```' >> /tmp/rendered.diff
+          done
+          if [ -s /tmp/rendered.diff ]; then
+            echo "has_diff=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_diff=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Post PR Diff Comment
+        if: steps.diff.outputs.has_diff == 'true'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const body = '## Rendered Kubernetes Manifest Diff\n\n' + fs.readFileSync('/tmp/rendered.diff', 'utf8').slice(0, 60000);
+            github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body
+            });

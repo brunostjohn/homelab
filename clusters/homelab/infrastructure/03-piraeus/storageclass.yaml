@@ -1,0 +1,23 @@
+# Tier-1 3-way replicated HA SSD StorageClass (replaces Longhorn!)
+# on-no-quorum: io-error prevents split-brain corruption; discard/fstrim keeps Proxmox thinpools slim!
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: piraeus-ha
+  annotations:
+    storageclass.kubernetes.io/is-default-class: "true"
+provisioner: linstor.csi.linbit.com
+allowVolumeExpansion: true
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+parameters:
+  linstor.csi.linbit.com/storagePool: ssd-thin
+  linstor.csi.linbit.com/placementCount: "3"
+  linstor.csi.linbit.com/allowRemoteVolumeAccess: "true"
+  linstor.csi.linbit.com/DrbdOptions/auto-quorum: io-error
+  linstor.csi.linbit.com/DrbdOptions/Resource/on-no-quorum: io-error
+  linstor.csi.linbit.com/DrbdOptions/Net/rr-conflict: retry-connect
+  csi.storage.k8s.io/fstype: ext4
+mountOptions:
+  - discard
+  - noatime

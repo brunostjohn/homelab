@@ -1,0 +1,39 @@
+---
+apiVersion: v1alpha1
+kind: HostnameConfig
+auto: "off"
+hostname: t4
+---
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+nodeIP:
+  validSubnets:
+    - 10.0.20.0/24
+labels:
+  topology.kubernetes.io/zone: s7
+  homelab.zefirsroyal.cloud/gpu: nvidia-pascal
+  homelab.zefirsroyal.cloud/bare-metal: "true"
+---
+apiVersion: v1alpha1
+kind: LinkAliasConfig
+name: net0
+selector:
+  match: mac(link.permanent_addr) == "04:d9:f5:d5:6e:0c"
+---
+apiVersion: v1alpha1
+kind: LinkConfig
+name: net0
+up: true
+mtu: 1500
+addresses:
+  - address: 10.0.20.14/16
+routes:
+  - gateway: 10.0.0.1
+---
+machine:
+  kernel:
+    modules:
+      - name: nvidia
+      - name: nvidia_uvm
+      - name: nvidia_drm
+      - name: nvidia_modeset

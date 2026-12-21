@@ -1,0 +1,75 @@
+# Out-of-Band HA Liferaft Stack (deployed identically on pi-1 10.0.10.51 & pi-2 10.0.10.52)
+# Managed declaratively by Komodo Periphery; survives complete Kubernetes outages independently.
+# Secrets rendered atomically to /etc/liferaft/secrets.env by Infisical Agent (homelab-liferaft).
+services:
+  blocky:
+    image: ghcr.io/0xerr0r/blocky:v0.25.2
+    container_name: liferaft-blocky
+    restart: unless-stopped
+    network_mode: host
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    environment:
+      TZ: Europe/Dublin
+    volumes:
+      - ./blocky.yml:/app/config.yml:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+
+  gatus:
+    image: ghcr.io/twin/gatus:v5.17.0
+    container_name: liferaft-gatus
+    restart: unless-stopped
+    network_mode: host
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    env_file:
+      - /etc/liferaft/secrets.env
+      - /etc/liferaft/vrrp-state.env
+    volumes:
+      - ./gatus.yaml:/config/config.yaml:ro
+      - gatus-data:/data
+    tmpfs:
+      - /tmp:size=32m
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+
+  node-exporter:
+    image: quay.io/prometheus/node-exporter:v1.9.1
+    container_name: liferaft-node-exporter
+    restart: unless-stopped
+    network_mode: host
+    pid: host
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    command:
+      - --path.rootfs=/host
+      - --collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)
+      - --web.listen-address=0.0.0.0:9100
+    volumes:
+      - /:/host:ro,rslave
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+
+volumes:
+  gatus-data:

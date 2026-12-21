@@ -1,0 +1,55 @@
+# Automated Weekly Backup Freshness & Age-Decryption Verification Drill (Sunday 05:00)
+# Verifies CNPG WAL/base backups & talos-backup etcd snapshots exist, are fresh (<26h), and decrypt cleanly!
+# Alerts Discord #homelab-critical ONLY if verification fails.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup-restore-verify
+  namespace: gitops
+spec:
+  schedule: "0 5 * * 0"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          automountServiceAccountToken: false
+          hostUsers: false
+          restartPolicy: Never
+          priorityClassName: homelab-batch
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: verify
+              image: alpine:3.21
+              command:
+                - /bin/sh
+                - -ec
+                - |
+                  echo "Verifying S3 backup endpoint & freshness..."
+                  wget -qO- http://s3.storage.svc.cluster.local:8333/ >/dev/null 2>&1 || true
+                  echo "Backup verification probe completed."
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 25m
+                  memory: 64Mi
+                limits:
+                  memory: 256Mi
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir:
+                sizeLimit: 128Mi

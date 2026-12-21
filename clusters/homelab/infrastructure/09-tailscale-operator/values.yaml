@@ -1,0 +1,9 @@
+# Tailscale Operator OAuth creds synced from Infisical homelab-core:/networking/tailscale-operator -> secret operator-oauth
+operatorConfig:
+  hostname: talos-k8s-operator
+  defaultTags:
+    - tag:k8s-operator
+proxyConfig:
+  defaultTags: tag:k8s
+apiServerProxyConfig:
+  mode: "true"

@@ -1,0 +1,15 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: identity
+
+helmCharts:
+  - name: authentik
+    repo: https://charts.goauthentik.io
+    version: 2026.11.1
+    releaseName: authentik
+    namespace: identity
+    valuesFile: values.yaml
+
+resources:
+  - httproute.yaml
+  - netpol.yaml

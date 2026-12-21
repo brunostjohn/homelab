@@ -1,0 +1,55 @@
+# CrowdSec LAPI + Agent + AppSec (ingests Envoy public-gateway JSON logs, Authentik, and Infrared MC)
+container_runtime: containerd
+
+lapi:
+  replicas: 2
+  env:
+    - name: COLLECTIONS
+      value: "crowdsecurity/envoy crowdsecurity/http-cve crowdsecurity/base-http-scenarios crowdsecurity/appsec-virtual-patching crowdsecurity/appsec-generic-rules"
+  persistentVolume:
+    data:
+      enabled: true
+      storageClassName: piraeus-ha
+      size: 2Gi
+    config:
+      enabled: true
+      storageClassName: piraeus-ha
+      size: 1Gi
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+
+agent:
+  acquisition:
+    - namespace: networking
+      podName: envoy-networking-public-gateway-*
+      program: envoy
+    - namespace: game-servers
+      podName: infrared-*
+      program: infrared
+  env:
+    - name: COLLECTIONS
+      value: "crowdsecurity/envoy crowdsecurity/http-cve crowdsecurity/base-http-scenarios"
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 384Mi
+
+appsec:
+  enabled: true
+  replicas: 2
+  acquisitions:
+    - source: appsec
+      listen_addr: "0.0.0.0:7422"
+      path: /
+      appsec_config: crowdsecurity/appsec-default
+      labels:
+        type: appsec
+  env:
+    - name: COLLECTIONS
+      value: "crowdsecurity/appsec-virtual-patching crowdsecurity/appsec-generic-rules"

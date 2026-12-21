@@ -1,0 +1,139 @@
+# Out-of-Band Gatus Watchdog (runs on pi-1 & pi-2; alerts gated by keepalived VRRP MASTER)
+web:
+  port: 8080
+
+metrics: true
+
+storage:
+  type: sqlite
+  path: /data/gatus.db
+
+alerting:
+  discord:
+    webhook-url: "${GATUS_ACTIVE_DISCORD_WEBHOOK}"
+    default-alert:
+      enabled: true
+      failure-threshold: 2
+      success-threshold: 2
+      send-on-resolved: true
+
+endpoints:
+  - name: Talos Kubernetes API VIP
+    group: Core
+    url: "https://10.0.20.10:6443/livez"
+    interval: 60s
+    client:
+      insecure: true
+    conditions:
+      - "[STATUS] == 200"
+
+  - name: Envoy Internal Gateway
+    group: Core
+    url: "https://auth.zefirsroyal.cloud/-/health/live/"
+    interval: 60s
+    conditions:
+      - "[STATUS] == 200"
+      - "[CERTIFICATE_EXPIRATION] > 336h"
+
+  - name: Home Assistant
+    group: SmartHome
+    url: "https://thekingdom.zefirsroyal.cloud"
+    interval: 60s
+    conditions:
+      - "[STATUS] == 200"
+
+  - name: Vaultwarden
+    group: Identity
+    url: "https://passwords.zefirsroyal.cloud/alive"
+    interval: 60s
+    conditions:
+      - "[STATUS] == 200"
+
+  - name: Immich
+    group: Personal
+    url: "https://window.zefirsroyal.cloud/api/server/ping"
+    interval: 60s
+    conditions:
+      - "[STATUS] == 200"
+
+  - name: Jellyfin
+    group: Media
+    url: "https://birds.zefirsroyal.cloud/health"
+    interval: 60s
+    conditions:
+      - "[STATUS] == 200"
+
+  - name: Public DMZ Zipline
+    group: DMZ
+    url: "https://iam.mattmaxx.ing/api/healthcheck"
+    interval: 60s
+    conditions:
+      - "[STATUS] == 200"
+      - "[CERTIFICATE_EXPIRATION] > 336h"
+
+  - name: Public DMZ Snapp
+    group: DMZ
+    url: "https://slightlysus.link"
+    interval: 60s
+    conditions:
+      - "[STATUS] < 400"
+      - "[CERTIFICATE_EXPIRATION] > 336h"
+
+  - name: Minecraft Proxy (Infrared)
+    group: DMZ
+    url: "tcp://10.50.0.20:25565"
+    interval: 60s
+    conditions:
+      - "[CONNECTED] == true"
+
+  - name: Proxmox s1
+    group: Hypervisors
+    url: "https://10.0.0.11:8006"
+    interval: 60s
+    client:
+      insecure: true
+    conditions:
+      - "[STATUS] == 200"
+
+  - name: Proxmox s2
+    group: Hypervisors
+    url: "https://10.0.0.12:8006"
+    interval: 60s
+    client:
+      insecure: true
+    conditions:
+      - "[STATUS] == 200"
+
+  - name: Proxmox s3
+    group: Hypervisors
+    url: "https://10.0.0.13:8006"
+    interval: 60s
+    client:
+      insecure: true
+    conditions:
+      - "[STATUS] == 200"
+
+  - name: TrueNAS s1 (Jabberwock)
+    group: Storage
+    url: "https://10.0.3.1/api/v2.0/core/ping"
+    interval: 60s
+    client:
+      insecure: true
+    conditions:
+      - "[STATUS] < 500"
+
+  - name: TrueNAS s3 (Floof)
+    group: Storage
+    url: "https://10.0.3.5/api/v2.0/core/ping"
+    interval: 60s
+    client:
+      insecure: true
+    conditions:
+      - "[STATUS] < 500"
+
+  - name: Peer Liferaft Pi
+    group: Liferaft
+    url: "tcp://${LIFERAFT_PEER_IP}:53"
+    interval: 60s
+    conditions:
+      - "[CONNECTED] == true"

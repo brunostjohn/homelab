@@ -1,0 +1,17 @@
+trivy:
+  ignoreUnfixed: true
+  severity: HIGH,CRITICAL
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+operator:
+  scanJobsConcurrentLimit: 2
+  vulnerabilityScannerEnabled: true
+  configAuditScannerEnabled: true
+  exposedSecretScannerEnabled: true
+  rbacAssessmentScannerEnabled: true
+serviceMonitor:
+  enabled: false

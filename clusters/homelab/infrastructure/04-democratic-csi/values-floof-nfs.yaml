@@ -1,0 +1,44 @@
+# Hardened TrueNAS s3 (floofpool, 10.0.3.5) NFS CSI:
+# - HTTPS :443 API (synced via Infisical secret floof-nfs-driver-config)
+# - shareAllowedNetworks locked strictly to Talos nodes 10.0.20.0/24
+# - Root-squashed non-root ownership (maproot_user: apps / 568)
+# - NFSv4.2 with nconnect=8 (multi-TCP throughput on MTU 1500!)
+csiDriver:
+  name: "org.democratic-csi.floof-nfs"
+
+storageClasses:
+  - name: floof-nfs
+    defaultClass: false
+    reclaimPolicy: Retain
+    volumeBindingMode: Immediate
+    allowVolumeExpansion: true
+    parameters:
+      fsType: nfs
+      detachedVolumesFromSnapshots: "false"
+    mountOptions:
+      - nfsvers=4.2
+      - nconnect=8
+      - noatime
+      - nodiratime
+      - hard
+
+volumeSnapshotClasses:
+  - name: floof-nfs-snap
+    deletionPolicy: Delete
+
+driver:
+  existingConfigSecret: floof-nfs-driver-config
+  config:
+    driver: freenas-api-nfs
+
+controller:
+  driver:
+    securityContext:
+      allowPrivilegeEscalation: false
+node:
+  driver:
+    extraEnv:
+      - name: NODE_IP
+        valueFrom:
+          fieldRef:
+            fieldPath: status.hostIP

@@ -1,0 +1,19 @@
+deployment:
+  replicas: 2
+  envoyGateway:
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        memory: 512Mi
+config:
+  envoyGateway:
+    extensionApis:
+      enableEnvoyPatchPolicy: true
+      enableBackend: true
+    provider:
+      type: Kubernetes
+      kubernetes:
+        rateLimitDeployment:
+          replicas: 1

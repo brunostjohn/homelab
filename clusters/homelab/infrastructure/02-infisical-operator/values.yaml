@@ -1,0 +1,12 @@
+# Infisical Secrets Operator -> Hosted Infisical Cloud EU (eu.infisical.com)
+# Bootstrap Universal Auth secrets (homelab-core & homelab-dmz) live in namespace security.
+controllerManager:
+  replicas: 2
+  manager:
+    resources:
+      requests:
+        cpu: 25m
+        memory: 64Mi
+      limits:
+        memory: 256Mi
+scopedNamespace: ""

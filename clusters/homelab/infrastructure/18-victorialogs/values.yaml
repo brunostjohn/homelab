@@ -1,0 +1,27 @@
+# Lightweight 30-day log store (~150 MiB RAM) for K8s API audit logs, Tetragon, CrowdSec, and pods
+server:
+  retentionPeriod: 30d
+  persistentVolume:
+    enabled: true
+    storageClassName: piraeus-ha
+    size: 20Gi
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+  podSecurityContext:
+    enabled: true
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  securityContext:
+    enabled: true
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]

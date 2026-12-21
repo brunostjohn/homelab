@@ -1,0 +1,62 @@
+# Komodo ResourceSync — Declarative Docker Fleet Management (pi-1, pi-2, claw)
+# Komodo Core runs in Kubernetes (gitops/komodo); Periphery agents connect outbound over WebSocket!
+
+[[server]]
+name = "pi-1"
+description = "Out-of-Band Liferaft MASTER (RPi 5 PoE, 10.0.10.51)"
+tags = ["liferaft", "arm64"]
+[server.config]
+address = "wss://pi-1"
+enabled = true
+
+[[server]]
+name = "pi-2"
+description = "Out-of-Band Liferaft BACKUP (RPi 5 PoE, 10.0.10.52)"
+tags = ["liferaft", "arm64"]
+[server.config]
+address = "wss://pi-2"
+enabled = true
+
+[[server]]
+name = "claw"
+description = "Rakazo Sandbox Docker VM (10.0.15.10 on Proxmox s2)"
+tags = ["rakazo", "amd64"]
+[server.config]
+address = "wss://claw"
+enabled = true
+
+[[stack]]
+name = "liferaft-pi-1"
+tags = ["liferaft"]
+[stack.config]
+server = "pi-1"
+repo = "brunostjohn/homelab"
+branch = "talos-v2"
+run_directory = "hosts/liferaft"
+file_paths = ["compose.yml"]
+auto_pull = true
+poll_for_updates = true
+
+[[stack]]
+name = "liferaft-pi-2"
+tags = ["liferaft"]
+[stack.config]
+server = "pi-2"
+repo = "brunostjohn/homelab"
+branch = "talos-v2"
+run_directory = "hosts/liferaft"
+file_paths = ["compose.yml"]
+auto_pull = true
+poll_for_updates = true
+
+[[stack]]
+name = "claw-rakazo"
+tags = ["rakazo"]
+[stack.config]
+server = "claw"
+repo = "brunostjohn/homelab"
+branch = "talos-v2"
+run_directory = "hosts/claw/rakazo"
+file_paths = ["compose.yml"]
+auto_pull = true
+poll_for_updates = true

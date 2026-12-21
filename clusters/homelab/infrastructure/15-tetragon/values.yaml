@@ -1,0 +1,16 @@
+# Tetragon eBPF In-Kernel Runtime Security (replaces heavy Falco!)
+tetragon:
+  enablePolicyFilter: true
+  enableProcessCred: true
+  enableProcessNs: true
+  prometheus:
+    enabled: true
+    port: 2112
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+  exportAllowList: |-
+    {"event_set":["PROCESS_EXEC","PROCESS_KPROBE"]}

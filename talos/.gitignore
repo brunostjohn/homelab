@@ -1,0 +1,8 @@
+# Generated Talos configs & cluster CA keys — NEVER commit to public repo!
+clusterconfig/
+talsecret.yaml
+talsecret.sops.yaml
+talosconfig
+kubeconfig
+*.agekey
+secrets.yaml

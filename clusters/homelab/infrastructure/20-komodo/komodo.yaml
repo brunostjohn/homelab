@@ -1,0 +1,200 @@
+# Komodo Core (v2.4.0) + tiny MongoDB on piraeus-ha managing pi-1, pi-2, and claw via outbound Periphery WebSocket
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: komodo-mongo-data
+  namespace: gitops
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: piraeus-ha
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: komodo-mongo
+  namespace: gitops
+spec:
+  serviceName: komodo-mongo
+  replicas: 1
+  selector:
+    matchLabels:
+      app: komodo-mongo
+  template:
+    metadata:
+      labels:
+        app: komodo-mongo
+    spec:
+      automountServiceAccountToken: false
+      hostUsers: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mongo
+          image: mongo:8.0
+          args: ["--wiredTigerCacheSizeGB", "0.25"]
+          ports:
+            - containerPort: 27017
+          env:
+            - name: MONGO_INITDB_ROOT_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: komodo-secrets
+                  key: MONGO_USER
+            - name: MONGO_INITDB_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: komodo-secrets
+                  key: MONGO_PASSWORD
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 25m
+              memory: 128Mi
+            limits:
+              memory: 384Mi
+          volumeMounts:
+            - name: data
+              mountPath: /data/db
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: komodo-mongo-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: komodo-mongo
+  namespace: gitops
+spec:
+  selector:
+    app: komodo-mongo
+  ports:
+    - port: 27017
+      targetPort: 27017
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: komodo-core
+  namespace: gitops
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: komodo-core
+  template:
+    metadata:
+      labels:
+        app: komodo-core
+    spec:
+      automountServiceAccountToken: false
+      hostUsers: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: core
+          image: ghcr.io/moghtech/komodo-core:2.4.0
+          ports:
+            - name: http
+              containerPort: 9120
+          env:
+            - name: KOMODO_HOST
+              value: "https://komodo.infra.zefirsroyal.cloud"
+            - name: KOMODO_TITLE
+              value: "Homelab Fleet"
+            - name: KOMODO_LOCAL_AUTH
+              value: "true"
+            - name: KOMODO_DATABASE_ADDRESS
+              value: "komodo-mongo.gitops.svc.cluster.local:27017"
+            - name: KOMODO_DATABASE_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: komodo-secrets
+                  key: MONGO_USER
+            - name: KOMODO_DATABASE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: komodo-secrets
+                  key: MONGO_PASSWORD
+            - name: KOMODO_PASSKEY
+              valueFrom:
+                secretKeyRef:
+                  name: komodo-secrets
+                  key: KOMODO_PASSKEY
+            - name: KOMODO_JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: komodo-secrets
+                  key: KOMODO_JWT_SECRET
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: backups
+              mountPath: /backups
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: backups
+          emptyDir:
+            sizeLimit: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: komodo-core
+  namespace: gitops
+spec:
+  selector:
+    app: komodo-core
+  ports:
+    - name: http
+      port: 9120
+      targetPort: 9120
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: komodo-core
+  namespace: gitops
+spec:
+  parentRefs:
+    - name: internal-gateway
+      namespace: networking
+      sectionName: https-infra
+  hostnames:
+    - "komodo.infra.zefirsroyal.cloud"
+  rules:
+    - backendRefs:
+        - name: komodo-core
+          port: 9120

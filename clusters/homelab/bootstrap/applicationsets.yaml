@@ -1,0 +1,103 @@
+# 3 Git-directory Argo CD ApplicationSets (zero boilerplate when adding new apps!)
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: homelab-infrastructure
+  namespace: gitops
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - git:
+        repoURL: https://github.com/brunostjohn/homelab.git
+        revision: talos-v2
+        directories:
+          - path: clusters/homelab/infrastructure/*
+  template:
+    metadata:
+      name: "infra-{{.path.basename}}"
+      namespace: gitops
+    spec:
+      project: infrastructure
+      source:
+        repoURL: https://github.com/brunostjohn/homelab.git
+        targetRevision: talos-v2
+        path: "{{.path.path}}"
+      destination:
+        server: https://kubernetes.default.svc
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true
+          - ServerSideApply=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: homelab-apps
+  namespace: gitops
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - git:
+        repoURL: https://github.com/brunostjohn/homelab.git
+        revision: talos-v2
+        directories:
+          - path: clusters/homelab/apps/*/*
+  template:
+    metadata:
+      name: "app-{{index .path.segments 3}}-{{.path.basename}}"
+      namespace: gitops
+    spec:
+      project: apps
+      source:
+        repoURL: https://github.com/brunostjohn/homelab.git
+        targetRevision: talos-v2
+        path: "{{.path.path}}"
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: "{{index .path.segments 3}}"
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - ServerSideApply=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: homelab-dmz
+  namespace: gitops
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - git:
+        repoURL: https://github.com/brunostjohn/homelab.git
+        revision: talos-v2
+        directories:
+          - path: clusters/homelab/dmz/*/*
+  template:
+    metadata:
+      name: "dmz-{{index .path.segments 3}}-{{.path.basename}}"
+      namespace: gitops
+    spec:
+      project: dmz
+      source:
+        repoURL: https://github.com/brunostjohn/homelab.git
+        targetRevision: talos-v2
+        path: "{{.path.path}}"
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: "{{index .path.segments 3}}"
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - ServerSideApply=true

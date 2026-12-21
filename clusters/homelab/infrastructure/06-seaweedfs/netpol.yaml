@@ -1,0 +1,37 @@
+# Restrict SeaweedFS S3 (:8333) strictly to declared S3 consumers & internal-gateway
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: seaweedfs-s3-ingress
+  namespace: storage
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: seaweedfs
+      app.kubernetes.io/component: filer
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: storage
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: networking
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: databases
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: databases-dmz
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: gitops
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: smarthome
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: personal
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: rakazo
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: tools
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: dmz
+      toPorts:
+        - ports:
+            - port: "8333"
+              protocol: TCP

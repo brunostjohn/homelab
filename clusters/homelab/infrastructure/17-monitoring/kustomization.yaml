@@ -1,0 +1,21 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+
+helmCharts:
+  - name: kube-prometheus-stack
+    repo: https://prometheus-community.github.io/helm-charts
+    version: 96.9.1
+    releaseName: monitoring
+    namespace: monitoring
+    valuesFile: values.yaml
+  - name: goldilocks
+    repo: https://charts.fairwinds.com/stable
+    version: 11.3.3
+    releaseName: goldilocks
+    namespace: monitoring
+    valuesFile: values-goldilocks.yaml
+
+resources:
+  - alert-rules.yaml
+  - httproute.yaml

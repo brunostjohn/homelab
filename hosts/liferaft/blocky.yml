@@ -1,0 +1,86 @@
+# Blocky HA DNS Configuration — Liferaft Pair (10.0.10.50 VIP / .51 pi-1 / .52 pi-2)
+ports:
+  dns: 53
+  http: 4000
+
+upstreams:
+  groups:
+    default:
+      - https://1.1.1.1/dns-query
+      - https://9.9.9.9/dns-query
+      - tcp-tls:1.0.0.1:853
+  strategy: parallel_best
+  timeout: 2s
+
+bootstrapDns:
+  - upstream: tcp+udp:1.1.1.1
+  - upstream: tcp+udp:9.9.9.9
+
+caching:
+  minTime: 1m
+  maxTime: 30m
+  prefetching: true
+
+prometheus:
+  enable: true
+  path: /metrics
+
+# Private split-horizon DNS:
+# - All *.zefirsroyal.cloud -> Envoy internal-gateway (10.0.30.10), NXDOMAIN publicly
+# - Explicit DMZ subdomains -> VLAN 50 DMZ VIPs directly (zero WAN hairpin!)
+customDNS:
+  customTTL: 1m
+  filterUnmappedTypes: true
+  mapping:
+    # Core & Infrastructure
+    k8s.infra.zefirsroyal.cloud: 10.0.20.10
+    t1.infra.zefirsroyal.cloud: 10.0.20.11
+    t2.infra.zefirsroyal.cloud: 10.0.20.12
+    t3.infra.zefirsroyal.cloud: 10.0.20.13
+    t4.infra.zefirsroyal.cloud: 10.0.20.14
+    pi-1.infra.zefirsroyal.cloud: 10.0.10.51
+    pi-2.infra.zefirsroyal.cloud: 10.0.10.52
+    dns.infra.zefirsroyal.cloud: 10.0.10.50
+    claw.infra.zefirsroyal.cloud: 10.0.15.10
+    # Proxied infra UIs with real Let's Encrypt TLS via internal-gateway
+    s1.pve.infra.zefirsroyal.cloud: 10.0.30.10
+    s2.pve.infra.zefirsroyal.cloud: 10.0.30.10
+    s3.pve.infra.zefirsroyal.cloud: 10.0.30.10
+    jabberwock.infra.zefirsroyal.cloud: 10.0.30.10
+    floof.infra.zefirsroyal.cloud: 10.0.30.10
+    udm.infra.zefirsroyal.cloud: 10.0.30.10
+    gatus.infra.zefirsroyal.cloud: 10.0.30.10
+    komodo.infra.zefirsroyal.cloud: 10.0.30.10
+    s3.infra.zefirsroyal.cloud: 10.0.30.10
+    argocd.infra.zefirsroyal.cloud: 10.0.30.10
+    grafana.infra.zefirsroyal.cloud: 10.0.30.10
+    # Explicit public DMZ subdomains resolved directly on LAN/Tailnet (no hairpin!)
+    iam.mattmaxx.ing: 10.50.0.10
+    slightlysus.link: 10.50.0.10
+    mc.zefirsroyal.cloud: 10.50.0.20
+    cubes.zefirsroyal.cloud: 10.50.0.20
+    # Wildcard private homelab apps -> Envoy internal-gateway
+    zefirsroyal.cloud: 10.0.30.10
+
+# Threat-intel, C2, malware, and ad blocking (enforced across Trusted, IoT & DMZ)
+blocking:
+  denylists:
+    ads:
+      - https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/domains/pro.txt
+    threat-intel:
+      - https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/domains/tif.txt
+  clientGroupsBlock:
+    default:
+      - ads
+      - threat-intel
+  loading:
+    refreshPeriod: 6h
+    downloads:
+      timeout: 30s
+      attempts: 3
+    concurrency: 4
+    strategy: fast
+
+log:
+  level: warn
+  format: json

@@ -1,59 +1,47 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:recommended"],
+  "extends": ["config:recommended", "docker:pinDigests"],
   "argocd": {
-    "fileMatch": ["apps/.+\\.y(a?)ml$"]
+    "managerFilePatterns": ["/clusters/homelab/.+\\.ya?ml$/"]
   },
   "kubernetes": {
-    "fileMatch": ["k8s/.+\\.y(a?)ml$"],
-    "ignorePaths": ["k8s/productivity/hoarder/meilisearch-deployment.yml"]
+    "managerFilePatterns": ["/clusters/homelab/.+\\.ya?ml$/"]
+  },
+  "docker-compose": {
+    "managerFilePatterns": ["/hosts/.+compose\\.ya?ml$/"]
   },
   "separateMajorMinor": true,
+  "platformAutomerge": true,
   "packageRules": [
     {
-      "description": "Immich: do not bump Helm chart; app images updated via customManagers",
-      "matchManagers": ["argocd"],
-      "matchDatasources": ["helm"],
-      "matchDepNames": ["immich"],
-      "enabled": false
-    },
-    {
+      "description": "Automerge all routine app/infra updates (including majors) once CI passes",
       "matchUpdateTypes": ["major", "minor", "patch", "pin", "digest"],
       "automerge": true
     },
     {
-      "description": "Buildbarn: bb_storage parses k8s/bazel-cache/config.yml against its own image's protos, so bump the image by hand together with the config from buildbarn/bb-deployments",
-      "matchDatasources": ["docker"],
-      "matchPackageNames": ["ghcr.io/buildbarn/**"],
-      "automerge": false
-    }
-  ],
-  "customManagers": [
-    {
-      "customType": "regex",
-      "description": "Immich server image tag inside Argo Helm values",
-      "managerFilePatterns": ["/apps/clusterApps/templates/immich\\.yaml$/"],
-      "matchStrings": [
-        "(?m)^        image:\\n          tag: (?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+)\\n\\n        immich:"
+      "description": "Stateful & cluster engines require manual PR review (with rendered YAML diff)",
+      "matchPackageNames": [
+        "/cloudnative-pg/",
+        "/postgres/",
+        "/vectorchord/",
+        "/talos/",
+        "/cilium/",
+        "/piraeus/",
+        "/linstor/",
+        "/seaweedfs/",
+        "/buildbarn/"
       ],
-      "datasourceTemplate": "docker",
-      "depNameTemplate": "ghcr.io/immich-app/immich-server",
-      "versioningTemplate": "semver"
+      "automerge": false
     },
     {
-      "customType": "regex",
-      "description": "Immich machine-learning (CUDA) image tag inside Argo Helm values",
-      "managerFilePatterns": ["/apps/clusterApps/templates/immich\\.yaml$/"],
-      "matchStrings": [
-        "(?m)^        machine-learning:\\n          image:\\n            tag: (?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+-cuda)"
-      ],
-      "datasourceTemplate": "docker",
-      "depNameTemplate": "ghcr.io/immich-app/immich-machine-learning",
-      "versioningTemplate": "semver"
+      "description": "Immich: do not auto-bump Helm chart; app images updated via customManagers",
+      "matchManagers": ["argocd"],
+      "matchDatasources": ["helm"],
+      "matchDepNames": ["immich"],
+      "enabled": false
     }
   ],
   "npm": {
     "ignorePaths": ["projects/homepage/**"]
-  },
-  "platformAutomerge": true
+  }
 }

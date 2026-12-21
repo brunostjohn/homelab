@@ -1,0 +1,112 @@
+# Tuned 3-Instance CloudNativePG PostgreSQL 18.6 + VectorChord 1.1.1 (Core Cluster)
+# - Spread across t1, t2, t3 on local-path NVMe/SSD
+# - RPO 0 synchronous standby (minSyncReplicas: 1), failoverDelay: 0, Guaranteed QoS (6Gi)
+# - Automated WAL archiving & daily backup to SeaweedFS S3 (backups-postgres-core)
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: postgres-core
+  namespace: databases
+spec:
+  instances: 3
+  imageName: docker.io/tensorchord/cloudnative-vectorchord:18.6-1.1.1
+  primaryUpdateStrategy: unsupervised
+  failoverDelay: 0
+  minSyncReplicas: 1
+  maxSyncReplicas: 1
+  enablePDB: true
+  priorityClassName: homelab-critical
+  enableSuperuserAccess: true
+  superuserSecret:
+    name: postgres-core-superuser
+  storage:
+    storageClass: local-path
+    size: 80Gi
+  affinity:
+    enablePodAntiAffinity: true
+    topologyKey: topology.kubernetes.io/zone
+    nodeSelector:
+      homelab.zefirsroyal.cloud/storage-piraeus: "true"
+  resources:
+    requests:
+      cpu: "1"
+      memory: 4Gi
+    limits:
+      cpu: "4"
+      memory: 4Gi
+  postgresql:
+    shared_preload_libraries:
+      - "vchord.so"
+    parameters:
+      shared_buffers: "1GB"
+      effective_cache_size: "3GB"
+      work_mem: "16MB"
+      maintenance_work_mem: "256MB"
+      max_connections: "300"
+      random_page_cost: "1.1"
+      effective_io_concurrency: "200"
+      wal_compression: "zstd"
+      checkpoint_completion_target: "0.9"
+      log_min_duration_statement: "1000"
+  backup:
+    retentionPolicy: "7d"
+    barmanObjectStore:
+      destinationPath: "s3://backups-postgres-core/"
+      endpointURL: "http://s3.storage.svc.cluster.local:8333"
+      s3Credentials:
+        accessKeyId:
+          name: postgres-core-s3-backup
+          key: AWS_ACCESS_KEY_ID
+        secretAccessKey:
+          name: postgres-core-s3-backup
+          key: AWS_SECRET_ACCESS_KEY
+      wal:
+        compression: gzip
+        maxParallel: 2
+      data:
+        compression: gzip
+        jobs: 2
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: postgres-core-daily
+  namespace: databases
+spec:
+  schedule: "0 30 3 * * *"
+  backupOwnerReference: cluster
+  cluster:
+    name: postgres-core
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Pooler
+metadata:
+  name: postgres-core-rw-pooler
+  namespace: databases
+spec:
+  cluster:
+    name: postgres-core
+  instances: 2
+  type: rw
+  pgbouncer:
+    poolMode: transaction
+    parameters:
+      max_client_conn: "1000"
+      default_pool_size: "40"
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Pooler
+metadata:
+  name: postgres-core-ro-pooler
+  namespace: databases
+spec:
+  cluster:
+    name: postgres-core
+  instances: 2
+  type: ro
+  pgbouncer:
+    poolMode: transaction
+    parameters:
+      max_client_conn: "1000"
+      default_pool_size: "40"

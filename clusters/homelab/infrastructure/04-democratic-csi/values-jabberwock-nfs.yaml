@@ -1,0 +1,31 @@
+# Hardened TrueNAS s1 (jabberwock, 10.0.3.1) NFS CSI:
+# - HTTPS :443 API (synced via Infisical secret jabberwock-nfs-driver-config)
+# - shareAllowedNetworks locked strictly to Talos nodes 10.0.20.0/24
+# - NFSv4.2 with nconnect=8 (MTU 1500)
+csiDriver:
+  name: "org.democratic-csi.jabberwock-nfs"
+
+storageClasses:
+  - name: jabberwock-nfs
+    defaultClass: false
+    reclaimPolicy: Retain
+    volumeBindingMode: Immediate
+    allowVolumeExpansion: true
+    parameters:
+      fsType: nfs
+      detachedVolumesFromSnapshots: "false"
+    mountOptions:
+      - nfsvers=4.2
+      - nconnect=8
+      - noatime
+      - nodiratime
+      - hard
+
+volumeSnapshotClasses:
+  - name: jabberwock-nfs-snap
+    deletionPolicy: Delete
+
+driver:
+  existingConfigSecret: jabberwock-nfs-driver-config
+  config:
+    driver: freenas-api-nfs

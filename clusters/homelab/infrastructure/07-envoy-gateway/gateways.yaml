@@ -1,0 +1,218 @@
+# Dual-Gateway Architecture:
+# 1) internal-gateway -> 10.0.30.10 (VLAN 2 Servers, LAN + Tailscale ONLY, 3 replicas)
+# 2) public-gateway   -> 10.50.0.10 (VLAN 50 DMZ, ONLY namespaces labeled expose-public=true!)
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: envoy
+spec:
+  controllerName: gateway.envoyproxy.io/gatewayclass-controller
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: internal-proxy-config
+  namespace: networking
+spec:
+  provider:
+    type: Kubernetes
+    kubernetes:
+      envoyDeployment:
+        replicas: 3
+        pod:
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+        container:
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+      envoyPDB:
+        minAvailable: 2
+      envoyService:
+        type: LoadBalancer
+        annotations:
+          lbipam.cilium.io/ips: "10.0.30.10"
+        externalTrafficPolicy: Cluster
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: public-dmz-proxy-config
+  namespace: networking
+spec:
+  telemetry:
+    accessLog:
+      settings:
+        - format:
+            type: JSON
+          sinks:
+            - type: File
+              file:
+                path: /dev/stdout
+  provider:
+    type: Kubernetes
+    kubernetes:
+      envoyDeployment:
+        replicas: 2
+        pod:
+          nodeSelector:
+            homelab.zefirsroyal.cloud/dmz-edge: "true"
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+        container:
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+      envoyPDB:
+        minAvailable: 1
+      envoyService:
+        type: LoadBalancer
+        labels:
+          homelab.zefirsroyal.cloud/pool: dmz-vlan50
+        annotations:
+          lbipam.cilium.io/ips: "10.50.0.10"
+        externalTrafficPolicy: Local
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: internal-gateway
+  namespace: networking
+spec:
+  gatewayClassName: envoy
+  infrastructure:
+    parametersRef:
+      group: gateway.envoyproxy.io
+      kind: EnvoyProxy
+      name: internal-proxy-config
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      allowedRoutes:
+        namespaces:
+          from: All
+    - name: https-zefirsroyal
+      protocol: HTTPS
+      port: 443
+      hostname: "*.zefirsroyal.cloud"
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: zefirsroyal-wildcard-tls
+      allowedRoutes:
+        namespaces:
+          from: All
+    - name: https-infra
+      protocol: HTTPS
+      port: 443
+      hostname: "*.infra.zefirsroyal.cloud"
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: infra-wildcard-tls
+      allowedRoutes:
+        namespaces:
+          from: All
+    - name: https-static
+      protocol: HTTPS
+      port: 443
+      hostname: "*.static.zefirsroyal.cloud"
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: static-wildcard-tls
+      allowedRoutes:
+        namespaces:
+          from: All
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: public-gateway
+  namespace: networking
+spec:
+  gatewayClassName: envoy
+  infrastructure:
+    parametersRef:
+      group: gateway.envoyproxy.io
+      kind: EnvoyProxy
+      name: public-dmz-proxy-config
+  listeners:
+    - name: http-redirect
+      protocol: HTTP
+      port: 80
+      allowedRoutes:
+        namespaces:
+          from: Same
+    - name: https-zipline
+      protocol: HTTPS
+      port: 443
+      hostname: "iam.mattmaxx.ing"
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: iam-mattmaxx-ing-tls
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              expose-public: "true"
+    - name: https-snapp
+      protocol: HTTPS
+      port: 443
+      hostname: "slightlysus.link"
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: slightlysus-link-tls
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              expose-public: "true"
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: https-redirect-internal
+  namespace: networking
+spec:
+  parentRefs:
+    - name: internal-gateway
+      sectionName: http
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: https-redirect-public
+  namespace: networking
+spec:
+  parentRefs:
+    - name: public-gateway
+      sectionName: http-redirect
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301

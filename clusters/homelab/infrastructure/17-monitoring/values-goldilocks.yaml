@@ -1,0 +1,7 @@
+controller:
+  enabled: true
+dashboard:
+  enabled: true
+  replicaCount: 1
+vpa:
+  enabled: false

@@ -1,0 +1,52 @@
+# Block DMZ and game-servers from EVER touching postgres-core, dragonfly, or rabbitmq!
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: databases-core-isolation
+  namespace: databases
+spec:
+  endpointSelector: {}
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: databases
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: identity
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: smarthome
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: media
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: personal
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: ai
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: tools
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: rakazo
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: security
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: monitoring
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: gitops
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
+            - port: "6379"
+              protocol: TCP
+            - port: "5672"
+              protocol: TCP
+            - port: "15672"
+              protocol: TCP
+            - port: "9187"
+              protocol: TCP
+            - port: "9419"
+              protocol: TCP
+            - port: "4369"
+              protocol: TCP
+            - port: "25672"
+              protocol: TCP
+            - port: "8000"
+              protocol: TCP

@@ -1,0 +1,25 @@
+#!/usr/sbin/nft -f
+# Egress isolation for Rakazo Docker sandboxes on claw (10.0.15.10)
+# Prevents any sandbox container from pivoting into Proxmox, TrueNAS, UDM, Talos, or LAN VLANs!
+
+table inet claw_sandbox_guard {
+  chain forward_egress {
+    type filter hook forward priority -10; policy accept;
+
+    # Allow established/related return traffic for inbound supervisor proxy from K8s rakazo pods
+    ct state established,related accept
+
+    # Block Docker sandbox interfaces from initiating connections to private RFC1918 LAN/Infra subnets
+    iifname { "docker0", "br-*" } ip daddr {
+      10.0.0.0/16,
+      10.1.0.0/16,
+      10.2.0.0/16,
+      10.3.0.0/16,
+      10.4.0.0/16,
+      10.10.0.0/16,
+      10.50.0.0/24,
+      169.254.0.0/16,
+      100.64.0.0/10
+    } counter drop comment "Block Rakazo sandboxes from reaching LAN/Proxmox/TrueNAS/UDM/Talos"
+  }
+}

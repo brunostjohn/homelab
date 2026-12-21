@@ -1,0 +1,69 @@
+# Blast-radius-scoped Argo CD AppProjects:
+# - infrastructure: cluster-scoped CRDs, operators, storage, networking, security, monitoring
+# - apps: strictly namespace-scoped internal workloads (CANNOT create ClusterRoles/CRDs/touch kube-system!)
+# - dmz: strictly namespace-scoped public DMZ workloads (dmz, game-servers, databases-dmz ONLY!)
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: infrastructure
+  namespace: gitops
+spec:
+  description: Cluster platform, CNI, storage, security, databases, and observability
+  sourceRepos:
+    - "*"
+  destinations:
+    - namespace: "*"
+      server: https://kubernetes.default.svc
+  clusterResourceWhitelist:
+    - group: "*"
+      kind: "*"
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: apps
+  namespace: gitops
+spec:
+  description: Private internal applications (strictly namespace-scoped)
+  sourceRepos:
+    - https://github.com/brunostjohn/homelab.git
+    - https://github.com/brunostjohn/homelab
+    - "*"
+  destinations:
+    - namespace: identity
+      server: https://kubernetes.default.svc
+    - namespace: smarthome
+      server: https://kubernetes.default.svc
+    - namespace: media
+      server: https://kubernetes.default.svc
+    - namespace: personal
+      server: https://kubernetes.default.svc
+    - namespace: ai
+      server: https://kubernetes.default.svc
+    - namespace: tools
+      server: https://kubernetes.default.svc
+    - namespace: rakazo
+      server: https://kubernetes.default.svc
+  clusterResourceWhitelist:
+    - group: ""
+      kind: PersistentVolume
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: dmz
+  namespace: gitops
+spec:
+  description: Hardened public VLAN 50 DMZ workloads (strictly isolated namespaces)
+  sourceRepos:
+    - https://github.com/brunostjohn/homelab.git
+    - https://github.com/brunostjohn/homelab
+  destinations:
+    - namespace: dmz
+      server: https://kubernetes.default.svc
+    - namespace: game-servers
+      server: https://kubernetes.default.svc
+    - namespace: databases-dmz
+      server: https://kubernetes.default.svc
+  clusterResourceWhitelist: []
