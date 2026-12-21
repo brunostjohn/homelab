@@ -23,7 +23,6 @@ spec:
         app.kubernetes.io/name: snapp
     spec:
       runtimeClassName: gvisor
-      hostUsers: false
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
