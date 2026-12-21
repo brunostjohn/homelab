@@ -1,4 +1,4 @@
-# Zigbee2MQTT (Tier-1 Critical, dynamic USB via squat.ai/zigbee on ANY node t1-t4, piraeus-ha 2Gi PVC, zigbee.zefirsroyal.cloud)
+# Zigbee2MQTT (Tier-1 Critical, dynamic USB via squat.ai/zigbee on ANY node t1-t4, floof-nfs 2Gi PVC, zigbee.zefirsroyal.cloud)
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -9,7 +9,7 @@ metadata:
     argocd.argoproj.io/sync-options: Prune=false
 spec:
   accessModes: ["ReadWriteOnce"]
-  storageClassName: piraeus-ha
+  storageClassName: floof-nfs
   resources:
     requests:
       storage: 2Gi
