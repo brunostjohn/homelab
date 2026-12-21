@@ -1,0 +1,149 @@
+# SABnzbd (rootless home-operations UID 1001, hostUsers:false, piraeus-ha config, RWX media-library)
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: sabnzbd-config
+  namespace: media
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: piraeus-ha
+  resources:
+    requests:
+      storage: 3Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sabnzbd
+  namespace: media
+  labels:
+    app.kubernetes.io/name: sabnzbd
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: sabnzbd
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: sabnzbd
+    spec:
+      hostUsers: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+        fsGroup: 1001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: sabnzbd
+          image: ghcr.io/home-operations/sabnzbd:5.2.0
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: TZ
+              value: Europe/Dublin
+            - name: SABNZBD__PORT
+              value: "8080"
+            - name: SABNZBD__HOST_WHITELIST_ENTRIES
+              value: "sabnzbd,sabnzbd.media,sabnzbd.media.svc.cluster.local,sabnzbd.zefirsroyal.cloud"
+          readinessProbe:
+            httpGet:
+              path: "/api?mode=version"
+              port: http
+            periodSeconds: 15
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              memory: 4Gi
+          volumeMounts:
+            - name: config
+              mountPath: /config
+            - name: media
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+        - name: exporter
+          image: docker.io/msroest/sabnzbd_exporter@sha256:8404e51064aca68c533f3f56827c054f8eac3bad8066827e904c1769a15366ab
+          ports:
+            - name: metrics
+              containerPort: 9387
+          env:
+            - name: SABNZBD_BASEURLS
+              value: "http://127.0.0.1:8080"
+            - name: SABNZBD_APIKEYS
+              valueFrom:
+                secretKeyRef:
+                  name: media-exporters-secrets
+                  key: SABNZBD_APIKEYS
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+      volumes:
+        - name: config
+          persistentVolumeClaim:
+            claimName: sabnzbd-config
+        - name: media
+          persistentVolumeClaim:
+            claimName: media-library
+        - name: tmp
+          emptyDir:
+            sizeLimit: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sabnzbd
+  namespace: media
+  labels:
+    app.kubernetes.io/name: sabnzbd
+spec:
+  selector:
+    app.kubernetes.io/name: sabnzbd
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+    - name: metrics
+      port: 9387
+      targetPort: metrics
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: sabnzbd
+  namespace: media
+spec:
+  parentRefs:
+    - name: internal-gateway
+      namespace: networking
+      sectionName: https-zefirsroyal
+  hostnames:
+    - "sabnzbd.zefirsroyal.cloud"
+  rules:
+    - backendRefs:
+        - name: sabnzbd
+          port: 8080

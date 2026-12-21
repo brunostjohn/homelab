@@ -1,0 +1,195 @@
+# RomM (romm.zefirsroyal.cloud, postgres-core romm DB + shared Dragonfly Redis, RWX romm-library on TrueNAS)
+---
+apiVersion: secrets.infisical.com/v1alpha1
+kind: InfisicalSecret
+metadata:
+  name: romm-secrets
+  namespace: media
+spec:
+  hostAPI: https://eu.infisical.com/api
+  resyncInterval: 300
+  authentication:
+    universalAuth:
+      credentialsRef:
+        secretName: infisical-core-auth
+        secretNamespace: security
+      secretsScope:
+        projectSlug: homelab-core-zff-f
+        envSlug: prod
+        secretsPath: /media/romm
+  managedKubeSecretReferences:
+    - secretName: romm-secrets
+      secretNamespace: media
+      creationPolicy: Owner
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: romm-config
+  namespace: media
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: piraeus-ha
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: romm-assets
+  namespace: media
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: floof-nfs
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: romm-resources
+  namespace: media
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: floof-nfs
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: romm
+  namespace: media
+  labels:
+    app.kubernetes.io/name: romm
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: romm
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: romm
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: romm
+          image: docker.io/rommapp/romm:5.4.1
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: TZ
+              value: Europe/Dublin
+            - name: ROMM_PORT
+              value: "8080"
+            - name: ROMM_DB_DRIVER
+              value: postgresql
+            - name: DB_HOST
+              value: postgres-core-rw-pooler.databases.svc.cluster.local
+            - name: DB_PORT
+              value: "5432"
+            - name: DB_NAME
+              value: romm
+            - name: DB_USER
+              value: romm
+            - name: REDIS_HOST
+              value: dragonfly.databases.svc.cluster.local
+            - name: REDIS_PORT
+              value: "6379"
+            - name: REDIS_DB
+              value: "20"
+            - name: OIDC_ENABLED
+              value: "true"
+            - name: OIDC_SERVER_APPLICATION_URL
+              value: https://auth.zefirsroyal.cloud/application/o/romm
+            - name: OIDC_REDIRECT_URI
+              value: https://romm.zefirsroyal.cloud/api/oauth/openid
+            - name: DISABLE_DOWNLOAD_ENDPOINT_AUTH
+              value: "true"
+            - name: DISABLE_USERPASS_LOGIN
+              value: "true"
+            - name: ENABLE_RESCAN_ON_FILESYSTEM_CHANGE
+              value: "true"
+            - name: ENABLE_SCHEDULED_RESCAN
+              value: "true"
+            - name: ENABLE_SCHEDULED_UPDATE_MAME_XML
+              value: "true"
+            - name: ENABLE_SCHEDULED_UPDATE_SWITCH_TITLEDB
+              value: "true"
+          envFrom:
+            - secretRef:
+                name: romm-secrets
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              memory: 2Gi
+          volumeMounts:
+            - name: config
+              mountPath: /romm/config
+            - name: assets
+              mountPath: /romm/assets
+            - name: resources
+              mountPath: /romm/resources
+            - name: library
+              mountPath: /romm/library
+      volumes:
+        - name: config
+          persistentVolumeClaim:
+            claimName: romm-config
+        - name: assets
+          persistentVolumeClaim:
+            claimName: romm-assets
+        - name: resources
+          persistentVolumeClaim:
+            claimName: romm-resources
+        - name: library
+          persistentVolumeClaim:
+            claimName: romm-library
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: romm
+  namespace: media
+spec:
+  selector:
+    app.kubernetes.io/name: romm
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: romm
+  namespace: media
+spec:
+  parentRefs:
+    - name: internal-gateway
+      namespace: networking
+      sectionName: https-zefirsroyal
+  hostnames:
+    - "romm.zefirsroyal.cloud"
+  rules:
+    - backendRefs:
+        - name: romm
+          port: 8080

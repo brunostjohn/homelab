@@ -1,0 +1,91 @@
+# Wizarr (hellothere.zefirsroyal.cloud, Jellyfin invitations, piraeus-ha 2Gi database)
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: wizarr-data
+  namespace: media
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: piraeus-ha
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wizarr
+  namespace: media
+  labels:
+    app.kubernetes.io/name: wizarr
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: wizarr
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: wizarr
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: wizarr
+          image: ghcr.io/wizarrrr/wizarr:4.2.0-beta.3
+          ports:
+            - name: http
+              containerPort: 5690
+          env:
+            - name: TZ
+              value: Europe/Dublin
+          resources:
+            requests:
+              cpu: 25m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: data
+              mountPath: /data/database
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: wizarr-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: wizarr
+  namespace: media
+spec:
+  selector:
+    app.kubernetes.io/name: wizarr
+  ports:
+    - name: http
+      port: 5690
+      targetPort: http
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: wizarr
+  namespace: media
+spec:
+  parentRefs:
+    - name: internal-gateway
+      namespace: networking
+      sectionName: https-zefirsroyal
+  hostnames:
+    - "hellothere.zefirsroyal.cloud"
+  rules:
+    - backendRefs:
+        - name: wizarr
+          port: 5690
