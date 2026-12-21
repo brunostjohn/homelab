@@ -1,0 +1,95 @@
+# Shared ReadWriteMany Media & ROM Libraries (Static Retain PVs -> ZERO risk of deleting 36 TB on TrueNAS!)
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: media-library-pv
+spec:
+  capacity:
+    storage: 20Ti
+  accessModes: ["ReadWriteMany"]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    namespace: media
+    name: media-library
+  mountOptions:
+    - nfsvers=4.1
+    - hard
+    - noatime
+  nfs:
+    server: 10.0.3.1
+    path: /mnt/jabberwock/object/vol/pvc-b891c80d-3533-4b3b-9f57-7c6e21e309b3
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: media-library
+  namespace: media
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  accessModes: ["ReadWriteMany"]
+  storageClassName: ""
+  volumeName: media-library-pv
+  resources:
+    requests:
+      storage: 20Ti
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: romm-library-pv
+spec:
+  capacity:
+    storage: 5Ti
+  accessModes: ["ReadWriteMany"]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    namespace: media
+    name: romm-library
+  mountOptions:
+    - nfsvers=4.1
+    - hard
+    - noatime
+  nfs:
+    server: 10.0.3.1
+    path: /mnt/jabberwock/romm-games
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: romm-library
+  namespace: media
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  accessModes: ["ReadWriteMany"]
+  storageClassName: ""
+  volumeName: romm-library-pv
+  resources:
+    requests:
+      storage: 5Ti
+---
+apiVersion: secrets.infisical.com/v1alpha1
+kind: InfisicalSecret
+metadata:
+  name: media-exporters-secrets
+  namespace: media
+spec:
+  hostAPI: https://eu.infisical.com/api
+  resyncInterval: 300
+  authentication:
+    universalAuth:
+      credentialsRef:
+        secretName: infisical-core-auth
+        secretNamespace: security
+      secretsScope:
+        projectSlug: homelab-core-zff-f
+        envSlug: prod
+        secretsPath: /media/exporters
+  managedKubeSecretReferences:
+    - secretName: media-exporters-secrets
+      secretNamespace: media
+      creationPolicy: Owner
