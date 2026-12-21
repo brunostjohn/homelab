@@ -1,0 +1,151 @@
+# PaperMC / Fabric (on-demand replicas: 0 matching old cluster; world backed up on floof Retain PV)
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: papermc-data
+  namespace: game-servers
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 50Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: papermc
+  namespace: game-servers
+  labels:
+    app.kubernetes.io/name: papermc
+spec:
+  replicas: 0
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: papermc
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: papermc
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        homelab.zefirsroyal.cloud/bare-metal: "true"
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: papermc
+          image: docker.io/itzg/minecraft-server:java21-alpine
+          ports:
+            - name: minecraft
+              containerPort: 25565
+            - name: metrics
+              containerPort: 9100
+            - name: map
+              containerPort: 8100
+          env:
+            - name: EULA
+              value: "true"
+            - name: TZ
+              value: Europe/Dublin
+            - name: USE_AIKAR_FLAGS
+              value: "true"
+            - name: INIT_MEMORY
+              value: 4G
+            - name: MAX_MEMORY
+              value: 12G
+            - name: TYPE
+              value: fabric
+            - name: VERSION
+              value: "1.21.8"
+            - name: ONLINE_MODE
+              value: "false"
+            - name: ICON
+              value: "https://homepage-assets.static.zefirsroyal.cloud/kitty.png"
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+              add: ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID"]
+          resources:
+            requests:
+              cpu: "2"
+              memory: 4Gi
+            limits:
+              cpu: "6"
+              memory: 14Gi
+          volumeMounts:
+            - name: papermc-data
+              mountPath: /data
+      volumes:
+        - name: papermc-data
+          persistentVolumeClaim:
+            claimName: papermc-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: papermc
+  namespace: game-servers
+spec:
+  selector:
+    app.kubernetes.io/name: papermc
+  ports:
+    - name: minecraft
+      port: 25565
+      targetPort: minecraft
+    - name: metrics
+      port: 9100
+      targetPort: metrics
+    - name: map
+      port: 8100
+      targetPort: map
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: papermc-zero-trust
+  namespace: game-servers
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: papermc
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: game-servers
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: monitoring
+      toPorts:
+        - ports:
+            - port: "25565"
+              protocol: TCP
+            - port: "8100"
+              protocol: TCP
+            - port: "9100"
+              protocol: TCP
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEntities:
+        - world
+      toPorts:
+        - ports:
+            - port: "80"
+              protocol: TCP
+            - port: "443"
+              protocol: TCP

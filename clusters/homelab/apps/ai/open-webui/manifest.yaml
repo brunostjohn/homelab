@@ -1,0 +1,232 @@
+# Open WebUI (chat.zefirsroyal.cloud, postgres-core PG 18 openwebui DB, piraeus-ha 2Gi, Authentik OIDC, wired to Ollama + Speaches)
+---
+apiVersion: secrets.infisical.com/v1alpha1
+kind: InfisicalSecret
+metadata:
+  name: open-webui-secrets
+  namespace: ai
+spec:
+  hostAPI: https://eu.infisical.com/api
+  resyncInterval: 300
+  authentication:
+    universalAuth:
+      credentialsRef:
+        secretName: infisical-core-auth
+        secretNamespace: security
+      secretsScope:
+        projectSlug: homelab-core-zff-f
+        envSlug: prod
+        secretsPath: /ai/open-webui
+  managedKubeSecretReferences:
+    - secretName: open-webui-secrets
+      secretNamespace: ai
+      creationPolicy: Owner
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: open-webui-data
+  namespace: ai
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: piraeus-ha
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: open-webui
+  namespace: ai
+  labels:
+    app.kubernetes.io/name: open-webui
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: open-webui
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: open-webui
+    spec:
+      automountServiceAccountToken: false
+      hostAliases:
+        - ip: "10.96.254.43"
+          hostnames: ["auth.zefirsroyal.cloud"]
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: open-webui
+          image: ghcr.io/open-webui/open-webui:v0.14.3
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: WEBUI_URL
+              value: "https://chat.zefirsroyal.cloud"
+            - name: WEBUI_NAME
+              value: "Zefir's AI"
+            - name: OLLAMA_BASE_URLS
+              value: "http://open-webui-ollama.ai.svc.cluster.local:11434"
+            - name: ENABLE_OPENAI_API
+              value: "False"
+            - name: ENABLE_IMAGE_GENERATION
+              value: "False"
+            - name: ENABLE_MESSAGE_RATING
+              value: "True"
+            - name: PDF_EXTRACT_IMAGES
+              value: "True"
+            - name: ENABLE_OAUTH_SIGNUP
+              value: "True"
+            - name: OAUTH_MERGE_ACCOUNTS_BY_EMAIL
+              value: "True"
+            - name: OAUTH_USERNAME_CLAIM
+              value: "preferred_username"
+            - name: OAUTH_PROVIDER_NAME
+              value: "Zefir's Cloud"
+            - name: OPENID_PROVIDER_URL
+              value: "https://auth.zefirsroyal.cloud/application/o/ollama/.well-known/openid-configuration"
+            - name: ENABLE_RAG_WEB_SEARCH
+              value: "True"
+            - name: ENABLE_SEARCH_QUERY
+              value: "True"
+            - name: RAG_WEB_SEARCH_ENGINE
+              value: "google_pse"
+            - name: AUDIO_TTS_ENGINE
+              value: "openai"
+            - name: AUDIO_TTS_MODEL
+              value: "speaches-ai/Kokoro-82M-v1.0-ONNX"
+            - name: AUDIO_TTS_VOICE
+              value: "af_heart"
+            - name: AUDIO_TTS_OPENAI_API_BASE_URL
+              value: "http://speaches.ai.svc.cluster.local:8000/v1"
+            - name: AUDIO_STT_ENGINE
+              value: "openai"
+            - name: AUDIO_STT_OPENAI_API_BASE_URL
+              value: "http://speaches.ai.svc.cluster.local:8000/v1"
+            - name: AUDIO_STT_OPENAI_API_KEY
+              value: "not-needed"
+          envFrom:
+            - secretRef:
+                name: open-webui-secrets
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 15
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 45
+            periodSeconds: 30
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+          volumeMounts:
+            - name: data
+              mountPath: /app/backend/data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: open-webui-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: open-webui
+  namespace: ai
+spec:
+  selector:
+    app.kubernetes.io/name: open-webui
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: open-webui
+  namespace: ai
+spec:
+  parentRefs:
+    - name: internal-gateway
+      namespace: networking
+      sectionName: https-zefirsroyal
+  hostnames:
+    - "chat.zefirsroyal.cloud"
+  rules:
+    - backendRefs:
+        - name: open-webui
+          port: 8080
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: open-webui-zero-trust
+  namespace: ai
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: open-webui
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: networking
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: databases
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
+            - port: "6379"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: ai
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: networking
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+    - toEntities:
+        - world
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP

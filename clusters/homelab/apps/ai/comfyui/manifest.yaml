@@ -1,0 +1,143 @@
+# ComfyUI (on-demand replicas: 0, GPU on t4, PriorityClass homelab-batch, local-path 60Gi, comfy.zefirsroyal.cloud)
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: comfyui-data
+  namespace: ai
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 60Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: comfyui
+  namespace: ai
+  labels:
+    app.kubernetes.io/name: comfyui
+spec:
+  replicas: 0
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: comfyui
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: comfyui
+    spec:
+      automountServiceAccountToken: false
+      runtimeClassName: nvidia
+      priorityClassName: homelab-batch
+      nodeSelector:
+        homelab.zefirsroyal.cloud/gpu: nvidia-pascal
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: comfyui
+          image: docker.io/frefrik/comfyui-flux:cu121
+          ports:
+            - name: http
+              containerPort: 8188
+          env:
+            - name: NVIDIA_VISIBLE_DEVICES
+              value: all
+            - name: NVIDIA_DRIVER_CAPABILITIES
+              value: compute,utility
+            - name: LOW_VRAM
+              value: "true"
+            - name: CLI_ARGS
+              value: ""
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 250m
+              memory: 1Gi
+              nvidia.com/gpu: "1"
+            limits:
+              cpu: "6"
+              memory: 12Gi
+              nvidia.com/gpu: "1"
+          volumeMounts:
+            - name: data
+              mountPath: /app
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: comfyui-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: comfyui
+  namespace: ai
+spec:
+  selector:
+    app.kubernetes.io/name: comfyui
+  ports:
+    - name: http
+      port: 8188
+      targetPort: http
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: comfyui
+  namespace: ai
+spec:
+  parentRefs:
+    - name: internal-gateway
+      namespace: networking
+      sectionName: https-zefirsroyal
+  hostnames:
+    - "comfy.zefirsroyal.cloud"
+  rules:
+    - backendRefs:
+        - name: comfyui
+          port: 8188
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: comfyui-zero-trust
+  namespace: ai
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: comfyui
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: networking
+      toPorts:
+        - ports:
+            - port: "8188"
+              protocol: TCP
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEntities:
+        - world
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP

@@ -1,0 +1,261 @@
+# Palworld Dedicated Server + Exporter (t4 NVMe local-path 32Gi, VLAN 50 DMZ 10.50.0.21 UDP 8211/27015, isolated DMZ Infisical secrets, zero RFC1918 access)
+---
+apiVersion: secrets.infisical.com/v1alpha1
+kind: InfisicalSecret
+metadata:
+  name: palworld-secrets
+  namespace: game-servers
+spec:
+  hostAPI: https://eu.infisical.com/api
+  resyncInterval: 300
+  authentication:
+    universalAuth:
+      credentialsRef:
+        secretName: infisical-dmz-auth
+        secretNamespace: security
+      secretsScope:
+        projectSlug: homelab-dmz-i6-oe
+        envSlug: prod
+        secretsPath: /game-servers/palworld
+  managedKubeSecretReferences:
+    - secretName: palworld-secrets
+      secretNamespace: game-servers
+      creationPolicy: Owner
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: palworld-config
+  namespace: game-servers
+data:
+  PUID: "1000"
+  PGID: "1000"
+  PORT: "8211"
+  PLAYERS: "16"
+  MULTITHREADING: "true"
+  RCON_ENABLED: "true"
+  RCON_PORT: "25575"
+  TZ: Europe/Dublin
+  COMMUNITY: "true"
+  SERVER_NAME: "Zefir's Pals"
+  SERVER_DESCRIPTION: "kittyyyyy :3"
+  REST_API_ENABLED: "true"
+  DEATH_PENALTY: "None"
+  BASE_CAMP_WORKER_MAX_NUM: "50"
+  DAYTIME_SPEEDRATE: "0.900000"
+  WORK_SPEED_RATE: "3.000000"
+  AUTO_UPDATE_ENABLED: "true"
+  AUTO_REBOOT_ENABLED: "true"
+  AUTO_REBOOT_CRON_EXPRESSION: "0 17 * * 7"
+  AUTO_REBOOT_EVEN_IF_PLAYERS_ONLINE: "true"
+  DISCORD_SUPPRESS_NOTIFICATIONS: "true"
+  PAL_SPAWN_NUM_RATE: "1.000000"
+  PLAYER_STAMINA_DECREASE_RATE: "0.900000"
+  PAL_STAMINA_DECREASE_RATE: "0.800000"
+  PAL_EGG_DEFAULT_HATCHING_TIME: "8.000000"
+  EXP_RATE: "2.500000"
+  BASE_CAMP_MAX_NUM_IN_GUILD: "8"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: palworld-data-2026-08-10
+  namespace: game-servers
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 32Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: palworld
+  namespace: game-servers
+  labels:
+    app.kubernetes.io/name: palworld
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: palworld
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: palworld
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        homelab.zefirsroyal.cloud/bare-metal: "true"
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: server
+          image: docker.io/thijsvanloef/palworld-server-docker:v2.8.1
+          ports:
+            - name: server
+              containerPort: 8211
+              protocol: UDP
+            - name: http
+              containerPort: 8212
+              protocol: TCP
+            - name: query
+              containerPort: 27015
+              protocol: UDP
+            - name: rcon
+              containerPort: 25575
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: palworld-config
+            - secretRef:
+                name: palworld-secrets
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+              add: ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID"]
+          resources:
+            requests:
+              cpu: "1"
+              memory: 2Gi
+            limits:
+              cpu: "6"
+              memory: 10Gi
+          volumeMounts:
+            - name: datadir
+              mountPath: /palworld
+        - name: palworld-exporter
+          image: docker.io/bostrt/palworld-exporter:v1.3.1
+          ports:
+            - name: metrics
+              containerPort: 9877
+          env:
+            - name: RCON_HOST
+              value: "127.0.0.1"
+            - name: RCON_PORT
+              value: "25575"
+            - name: RCON_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: palworld-secrets
+                  key: ADMIN_PASSWORD
+            - name: SAVE_DIRECTORY
+              value: /palworld
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+          volumeMounts:
+            - name: datadir
+              mountPath: /palworld
+              readOnly: true
+      volumes:
+        - name: datadir
+          persistentVolumeClaim:
+            claimName: palworld-data-2026-08-10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: palworld
+  namespace: game-servers
+  labels:
+    homelab.zefirsroyal.cloud/pool: dmz-vlan50
+  annotations:
+    io.cilium/lb-ipam-ips: "10.50.0.21"
+spec:
+  type: LoadBalancer
+  selector:
+    app.kubernetes.io/name: palworld
+  ports:
+    - name: server
+      port: 8211
+      targetPort: server
+      protocol: UDP
+    - name: query
+      port: 27015
+      targetPort: query
+      protocol: UDP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: palworld-internal
+  namespace: game-servers
+spec:
+  selector:
+    app.kubernetes.io/name: palworld
+  ports:
+    - name: http
+      port: 8212
+      targetPort: http
+    - name: rcon
+      port: 25575
+      targetPort: rcon
+    - name: metrics
+      port: 9877
+      targetPort: metrics
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: palworld-zero-trust
+  namespace: game-servers
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: palworld
+  ingress:
+    - fromEntities:
+        - world
+        - cluster
+      toPorts:
+        - ports:
+            - port: "8211"
+              protocol: UDP
+            - port: "27015"
+              protocol: UDP
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: monitoring
+      toPorts:
+        - ports:
+            - port: "9877"
+              protocol: TCP
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEntities:
+        - world
+      toPorts:
+        - ports:
+            - port: "80"
+              protocol: TCP
+            - port: "443"
+              protocol: TCP
+            - port: "27015"
+              protocol: UDP
+            - port: "27015"
+              protocol: TCP
