@@ -15,8 +15,6 @@ spec:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: identity
         - matchLabels:
-            k8s:io.kubernetes.pod.namespace: dmz
-        - matchLabels:
             k8s:io.kubernetes.pod.namespace: media
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: personal

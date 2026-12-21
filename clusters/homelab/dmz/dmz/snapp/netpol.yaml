@@ -35,8 +35,9 @@ spec:
               protocol: TCP
     - toEndpoints:
         - matchLabels:
-            k8s:io.kubernetes.pod.namespace: identity
+            k8s:io.kubernetes.pod.namespace: networking
+            gateway.envoyproxy.io/owning-gateway-name: dmz-auth-gateway
       toPorts:
         - ports:
-            - port: "9000"
+            - port: "10443"
               protocol: TCP

@@ -223,6 +223,85 @@ spec:
             scheme: https
             statusCode: 301
 ---
+# Dedicated Zero-Trust ClusterIP Envoy Gateway ONLY for DMZ OIDC backchannel
+# Exposes ONLY https://auth.zefirsroyal.cloud/application/o/* (HTTPRoute in identity)
+# Prevents compromised DMZ pods from reaching internal-gateway or Authentik Admin/API.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: dmz-auth-proxy-config
+  namespace: networking
+spec:
+  provider:
+    type: Kubernetes
+    kubernetes:
+      envoyDeployment:
+        replicas: 2
+        pod:
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+        container:
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              memory: 192Mi
+      envoyPDB:
+        minAvailable: 1
+      envoyService:
+        type: ClusterIP
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: dmz-auth-gateway
+  namespace: networking
+spec:
+  gatewayClassName: envoy
+  infrastructure:
+    parametersRef:
+      group: gateway.envoyproxy.io
+      kind: EnvoyProxy
+      name: dmz-auth-proxy-config
+  listeners:
+    - name: https-auth
+      protocol: HTTPS
+      port: 443
+      hostname: "auth.zefirsroyal.cloud"
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: zefirsroyal-wildcard-tls
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: identity
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dmz-auth-oidc
+  namespace: networking
+spec:
+  type: ClusterIP
+  clusterIP: 10.96.254.43
+  selector:
+    app.kubernetes.io/component: proxy
+    app.kubernetes.io/managed-by: envoy-gateway
+    app.kubernetes.io/name: envoy
+    gateway.envoyproxy.io/owning-gateway-name: dmz-auth-gateway
+    gateway.envoyproxy.io/owning-gateway-namespace: networking
+  ports:
+    - name: https
+      port: 443
+      targetPort: 10443
+      protocol: TCP
+---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
