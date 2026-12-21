@@ -24,6 +24,8 @@ storageClasses:
 volumeSnapshotClasses:
   - name: jabberwock-nfs-snap
     deletionPolicy: Delete
+    parameters:
+      detachedSnapshots: "false"
 
 driver:
   existingConfigSecret: jabberwock-nfs-driver-config

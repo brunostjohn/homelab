@@ -25,6 +25,8 @@ storageClasses:
 volumeSnapshotClasses:
   - name: floof-nfs-snap
     deletionPolicy: Delete
+    parameters:
+      detachedSnapshots: "false"
 
 driver:
   existingConfigSecret: floof-nfs-driver-config

@@ -1,5 +1,40 @@
 # Piraeus Operator v2 (LINSTOR + DRBD9) across t1, t2, t3 dedicated 120G VirtIO SSDs (/dev/sdb)
 # Provides 3-way HA fast SSD storage for Tier-1 workloads completely independent of TrueNAS/ZFS!
+# Automatic mTLS via cert-manager self-signed CA (linstor-ca) on top of Cilium WireGuard!
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: linstor-selfsigned
+  namespace: storage
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: linstor-ca
+  namespace: storage
+spec:
+  isCA: true
+  commonName: linstor-ca
+  secretName: linstor-ca-secret
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    name: linstor-selfsigned
+    kind: Issuer
+    group: cert-manager.io
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: linstor-ca
+  namespace: storage
+spec:
+  ca:
+    secretName: linstor-ca-secret
 ---
 apiVersion: piraeus.io/v1
 kind: LinstorCluster
@@ -8,8 +43,14 @@ metadata:
 spec:
   nodeSelector:
     homelab.zefirsroyal.cloud/storage-piraeus: "true"
-  internalTLS: {}
-  apiTLS: {}
+  internalTLS:
+    certManager:
+      name: linstor-ca
+      kind: Issuer
+  apiTLS:
+    certManager:
+      name: linstor-ca
+      kind: Issuer
 ---
 apiVersion: piraeus.io/v1
 kind: LinstorSatelliteConfiguration
@@ -18,6 +59,10 @@ metadata:
 spec:
   nodeSelector:
     homelab.zefirsroyal.cloud/storage-piraeus: "true"
+  internalTLS:
+    certManager:
+      name: linstor-ca
+      kind: Issuer
   storagePools:
     - name: ssd-thin
       lvmThinPool:
