@@ -393,7 +393,7 @@ spec:
             - name: worker
               mountPath: /worker
         - name: runner
-          image: docker.io/library/buildpack-deps:bookworm@sha256:f53cd4c58cdb96a467b98696cd510a949ef4ccd7d23e07b75107de754773007a
+          image: docker.io/library/buildpack-deps:bookworm@sha256:7b33840603e93b1a5ce7bcca1ea536e8bfcc2c2916f176a361641678fb125e4a
           command: ["/bb/bb_runner", "/config/runner.jsonnet"]
           resources:
             requests:
