@@ -91,7 +91,6 @@ spec:
   bgpInstances:
     - name: homelab-asn64513
       localASN: 64513
-      localPort: 179
       peers:
         - name: udm-pro-vlan2
           peerASN: 65510
@@ -117,7 +116,6 @@ spec:
   bgpInstances:
     - name: homelab-asn64513
       localASN: 64513
-      localPort: 179
       peers:
         - name: udm-pro-vlan2
           peerASN: 65510
