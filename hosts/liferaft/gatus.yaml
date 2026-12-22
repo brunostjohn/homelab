@@ -141,8 +141,5 @@ endpoints:
     group: Liferaft
     url: "tcp://${LIFERAFT_PEER_IP}:53"
     interval: 60s
-    alerts:
-      - type: discord
-        enabled: false # Re-enable once pi-2 (10.0.10.52) is migrated to Liferaft
     conditions:
       - "[CONNECTED] == true"
