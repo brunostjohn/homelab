@@ -67,9 +67,9 @@ customDNS:
 blocking:
   denylists:
     ads:
-      - https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/domains/pro.txt
+      - https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/pro-onlydomains.txt
     threat-intel:
-      - https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/domains/tif.txt
+      - https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/tif-onlydomains.txt
   clientGroupsBlock:
     default:
       - ads

@@ -19,7 +19,6 @@ data:
           region: us-east-1
           force-path-style: true
           sync-interval: 30s
-          retention: 168h
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -85,6 +84,9 @@ spec:
             - secretRef:
                 name: litestream-s3-creds
           securityContext:
+            runAsNonRoot: true
+            runAsUser: 1001
+            runAsGroup: 1001
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
