@@ -10,6 +10,8 @@ trivy:
 operator:
   scanJobsConcurrentLimit: 2
   vulnerabilityScannerEnabled: true
+  sbomGenerationEnabled: false
+  clusterSbomCacheEnabled: false
   configAuditScannerEnabled: true
   exposedSecretScannerEnabled: true
   rbacAssessmentScannerEnabled: true
