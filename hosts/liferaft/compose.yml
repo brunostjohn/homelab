@@ -36,6 +36,7 @@ services:
       - ALL
     env_file:
       - /etc/liferaft/secrets.env
+      - /etc/liferaft/host.env
       - /etc/liferaft/vrrp-state.env
     volumes:
       - ./gatus.yaml:/config/config.yaml:ro
