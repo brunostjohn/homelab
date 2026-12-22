@@ -1,10 +1,22 @@
-# Cilium 1.20.6 for Talos v1.14.8 (KubePrism HA API + kube-proxy replacement + WireGuard + Hubble + Dual-VLAN L2)
+# Cilium 1.20.6 for Talos v1.14.8 (Native Routing + WireGuard + BBR + KubePrism + Hubble + Dual-VLAN L2)
 ipam:
   mode: kubernetes
+
+routingMode: native
+autoDirectNodeRoutes: true
+ipv4NativeRoutingCIDR: "10.244.0.0/16"
 
 kubeProxyReplacement: true
 k8sServiceHost: 127.0.0.1
 k8sServicePort: 7445
+
+bpf:
+  masquerade: true
+  preallocateMaps: true
+
+bandwidthManager:
+  enabled: true
+  bbr: true
 
 # Required for gVisor (runsc) pods: gVisor's userspace netstack bypasses host cgroup socketLB,
 # so pod ClusterIP translation must happen in tc BPF before egress policy evaluation.
