@@ -39,7 +39,7 @@ spec:
               type: RuntimeDefault
           containers:
             - name: talos-backup
-              image: ghcr.io/siderolabs/talos-backup:v0.1.0-beta.2
+              image: ghcr.io/siderolabs/talos-backup:v0.1.0
               workingDir: /tmp
               env:
                 - name: CLUSTER_NAME
@@ -94,4 +94,4 @@ spec:
                 secretName: talos-backup
             - name: tmp
               emptyDir:
-                sizeLimit: 256Mi
+                sizeLimit: 1Gi
