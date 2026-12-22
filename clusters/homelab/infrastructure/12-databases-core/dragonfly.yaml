@@ -1,4 +1,4 @@
-# 3-Replica HA Dragonfly (Redis-compatible cache/broker) with Guaranteed QoS & PDB
+# 3-Replica HA Dragonfly (Redis-compatible cache/broker) with Guaranteed QoS (operator manages PDB)
 ---
 apiVersion: dragonflydb.io/v1alpha1
 kind: Dragonfly
@@ -40,14 +40,3 @@ spec:
               matchLabels:
                 app: dragonfly
             topologyKey: topology.kubernetes.io/zone
----
-apiVersion: policy/v1
-kind: PodDisruptionBudget
-metadata:
-  name: dragonfly-pdb
-  namespace: databases
-spec:
-  minAvailable: 2
-  selector:
-    matchLabels:
-      app: dragonfly
