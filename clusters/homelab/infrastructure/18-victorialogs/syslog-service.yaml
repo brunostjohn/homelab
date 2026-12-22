@@ -11,6 +11,7 @@ metadata:
     lbipam.cilium.io/sharing-key: "victorialogs-syslog"
 spec:
   type: LoadBalancer
+  externalTrafficPolicy: Local
   selector:
     app.kubernetes.io/instance: victorialogs
     app.kubernetes.io/name: victoria-logs-single
@@ -30,6 +31,7 @@ metadata:
     lbipam.cilium.io/sharing-key: "victorialogs-syslog"
 spec:
   type: LoadBalancer
+  externalTrafficPolicy: Local
   selector:
     app.kubernetes.io/instance: victorialogs
     app.kubernetes.io/name: victoria-logs-single
@@ -53,6 +55,8 @@ spec:
     - fromEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: monitoring
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: networking
       toPorts:
         - ports:
             - port: "9428"

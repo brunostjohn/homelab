@@ -133,3 +133,19 @@ metadata:
     expose-public: "true"
     homelab.zefirsroyal.cloud/tier: dmz
     homelab.zefirsroyal.cloud/tetragon-enforce: "sigkill"
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: keda
+  labels:
+    pod-security.kubernetes.io/enforce: baseline
+    homelab.zefirsroyal.cloud/tier: platform
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: volsync-system
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+    homelab.zefirsroyal.cloud/tier: platform

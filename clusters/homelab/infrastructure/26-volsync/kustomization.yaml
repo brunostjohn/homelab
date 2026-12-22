@@ -9,3 +9,11 @@ helmCharts:
     releaseName: volsync
     namespace: volsync-system
     valuesFile: values.yaml
+
+patches:
+  - target:
+      kind: "^(ServiceAccount|Role|RoleBinding|Service|Deployment|ServiceMonitor|ConfigMap|Secret)$"
+    patch: |-
+      - op: add
+        path: /metadata/namespace
+        value: volsync-system

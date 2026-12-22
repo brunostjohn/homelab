@@ -1,0 +1,124 @@
+# Cilium eBGP Control Plane + ECMP Peering with UniFi UDM Pro (FRR)
+# - UDM Pro ASN 64512 <-> Talos/Cilium ASN 64513
+# - 4-way ECMP across t1..t4 for internal LAN LoadBalancer VIPs (10.0.30.10-199/32)
+# - 3-way ECMP across t1..t3 on VLAN 50 (net0.50) for DMZ VIPs (10.50.0.10-50/32)
+# - Fast failover (keepalive 3s / hold 9s) + Graceful Restart (120s) for zero-drop upgrades
+# - L2 announcements remain active as local same-subnet ARP fallback
+---
+apiVersion: cilium.io/v2
+kind: CiliumBGPAdvertisement
+metadata:
+  name: homelab-internal-lb
+  labels:
+    homelab.zefirsroyal.cloud/bgp-pool: internal-lan
+spec:
+  advertisements:
+    - advertisementType: Service
+      service:
+        addresses:
+          - LoadBalancerIP
+      selector:
+        matchExpressions:
+          - key: homelab.zefirsroyal.cloud/pool
+            operator: NotIn
+            values: ["dmz-vlan50"]
+---
+apiVersion: cilium.io/v2
+kind: CiliumBGPAdvertisement
+metadata:
+  name: homelab-dmz-lb
+  labels:
+    homelab.zefirsroyal.cloud/bgp-pool: dmz-vlan50
+spec:
+  advertisements:
+    - advertisementType: Service
+      service:
+        addresses:
+          - LoadBalancerIP
+      selector:
+        matchLabels:
+          homelab.zefirsroyal.cloud/pool: dmz-vlan50
+---
+apiVersion: cilium.io/v2
+kind: CiliumBGPPeerConfig
+metadata:
+  name: udm-pro-internal
+spec:
+  timers:
+    connectRetryTimeSeconds: 5
+    keepAliveTimeSeconds: 3
+    holdTimeSeconds: 9
+  gracefulRestart:
+    enabled: true
+    restartTimeSeconds: 120
+  families:
+    - afi: ipv4
+      safi: unicast
+      advertisements:
+        matchLabels:
+          homelab.zefirsroyal.cloud/bgp-pool: internal-lan
+---
+apiVersion: cilium.io/v2
+kind: CiliumBGPPeerConfig
+metadata:
+  name: udm-pro-dmz
+spec:
+  transport:
+    sourceInterface: net0.50
+  timers:
+    connectRetryTimeSeconds: 5
+    keepAliveTimeSeconds: 3
+    holdTimeSeconds: 9
+  gracefulRestart:
+    enabled: true
+    restartTimeSeconds: 120
+  families:
+    - afi: ipv4
+      safi: unicast
+      advertisements:
+        matchLabels:
+          homelab.zefirsroyal.cloud/bgp-pool: dmz-vlan50
+---
+# DMZ-edge nodes (t1, t2, t3): peer on BOTH VLAN 2 (internal) and VLAN 50 (DMZ)
+apiVersion: cilium.io/v2
+kind: CiliumBGPClusterConfig
+metadata:
+  name: udm-pro-dmz-edge-nodes
+spec:
+  nodeSelector:
+    matchLabels:
+      homelab.zefirsroyal.cloud/dmz-edge: "true"
+  bgpInstances:
+    - name: homelab-asn64513
+      localASN: 64513
+      peers:
+        - name: udm-pro-vlan2
+          peerASN: 64512
+          peerAddress: 10.0.0.1
+          peerConfigRef:
+            name: udm-pro-internal
+        - name: udm-pro-vlan50
+          peerASN: 64512
+          peerAddress: 10.50.0.1
+          peerConfigRef:
+            name: udm-pro-dmz
+---
+# Non-DMZ worker nodes (t4 GPU & future nodes): peer on VLAN 2 (internal) only
+apiVersion: cilium.io/v2
+kind: CiliumBGPClusterConfig
+metadata:
+  name: udm-pro-worker-nodes
+spec:
+  nodeSelector:
+    matchExpressions:
+      - key: homelab.zefirsroyal.cloud/dmz-edge
+        operator: DoesNotExist
+  bgpInstances:
+    - name: homelab-asn64513
+      localASN: 64513
+      peers:
+        - name: udm-pro-vlan2
+          peerASN: 64512
+          peerAddress: 10.0.0.1
+          peerConfigRef:
+            name: udm-pro-internal
