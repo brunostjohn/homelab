@@ -118,7 +118,7 @@ spec:
             - name: REDIS_PORT
               value: "6379"
             - name: REDIS_DB
-              value: "20"
+              value: "12"
             - name: OIDC_ENABLED
               value: "true"
             - name: OIDC_SERVER_APPLICATION_URL
