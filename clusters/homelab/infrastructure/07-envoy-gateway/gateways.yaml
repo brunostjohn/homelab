@@ -163,11 +163,11 @@ spec:
     - name: https-zipline
       protocol: HTTPS
       port: 443
-      hostname: "iam.mattmaxx.ing"
+      hostname: "i.zefirsroyal.cloud"
       tls:
         mode: Terminate
         certificateRefs:
-          - name: iam-mattmaxx-ing-tls
+          - name: zipline-public-tls
       allowedRoutes:
         namespaces:
           from: Selector
@@ -177,11 +177,11 @@ spec:
     - name: https-snapp
       protocol: HTTPS
       port: 443
-      hostname: "slightlysus.link"
+      hostname: "go.zefirsroyal.cloud"
       tls:
         mode: Terminate
         certificateRefs:
-          - name: slightlysus-link-tls
+          - name: snapp-public-tls
       allowedRoutes:
         namespaces:
           from: Selector

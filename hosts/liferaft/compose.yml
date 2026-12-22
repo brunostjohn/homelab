@@ -86,8 +86,7 @@ services:
       - /etc/liferaft/secrets.env
     environment:
       # Public DMZ / game-server A records only (private *.zefirsroyal.cloud stays split-horizon NXDOMAIN publicly).
-      # Append ",iam.mattmaxx.ing,slightlysus.link" once CLOUDFLARE_API_TOKEN includes those zones.
-      DOMAINS: "mc.zefirsroyal.cloud,cubes.zefirsroyal.cloud,palworld.zefirsroyal.cloud"
+      DOMAINS: "mc.zefirsroyal.cloud,cubes.zefirsroyal.cloud,palworld.zefirsroyal.cloud,i.zefirsroyal.cloud,go.zefirsroyal.cloud"
       PROXIED: "false"
       IP6_PROVIDER: "none"
       TZ: Europe/Dublin

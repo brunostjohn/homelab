@@ -65,22 +65,16 @@ endpoints:
 
   - name: Public DMZ Zipline
     group: DMZ
-    url: "https://iam.mattmaxx.ing/api/healthcheck"
+    url: "https://i.zefirsroyal.cloud/api/healthcheck"
     interval: 60s
-    alerts:
-      - type: discord
-        enabled: false # Re-enable once Cloudflare API token includes mattmaxx.ing zone
     conditions:
       - "[STATUS] == 200"
       - "[CERTIFICATE_EXPIRATION] > 336h"
 
   - name: Public DMZ Snapp
     group: DMZ
-    url: "https://slightlysus.link"
+    url: "https://go.zefirsroyal.cloud"
     interval: 60s
-    alerts:
-      - type: discord
-        enabled: false # Re-enable once Cloudflare API token includes slightlysus.link zone
     conditions:
       - "[STATUS] < 400"
       - "[CERTIFICATE_EXPIRATION] > 336h"
