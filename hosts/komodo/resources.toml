@@ -31,7 +31,7 @@ tags = ["liferaft"]
 [stack.config]
 server = "pi-1"
 repo = "brunostjohn/homelab"
-branch = "talos-v2"
+branch = "main"
 run_directory = "hosts/liferaft"
 file_paths = ["compose.yml"]
 auto_pull = true
@@ -43,7 +43,7 @@ tags = ["liferaft"]
 [stack.config]
 server = "pi-2"
 repo = "brunostjohn/homelab"
-branch = "talos-v2"
+branch = "main"
 run_directory = "hosts/liferaft"
 file_paths = ["compose.yml"]
 auto_pull = true
@@ -55,7 +55,7 @@ tags = ["rakazo"]
 [stack.config]
 server = "claw"
 repo = "brunostjohn/homelab"
-branch = "talos-v2"
+branch = "main"
 run_directory = "hosts/claw/rakazo"
 file_paths = ["compose.yml"]
 auto_pull = true

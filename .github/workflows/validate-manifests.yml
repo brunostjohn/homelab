@@ -2,9 +2,9 @@ name: Validate GitOps Manifests & Secret Hygiene
 
 on:
   pull_request:
-    branches: [main, talos-v2]
+    branches: [main]
   push:
-    branches: [main, talos-v2]
+    branches: [main]
 
 permissions:
   contents: read
