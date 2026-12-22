@@ -305,6 +305,8 @@ spec:
           env:
             - name: DATA_DIR
               value: "/data"
+            - name: DB_WAL_MODE
+              value: "true"
             - name: NEXTAUTH_URL
               value: "https://marks.zefirsroyal.cloud"
             - name: DISABLE_PASSWORD_AUTH
@@ -356,6 +358,24 @@ spec:
               memory: 256Mi
             limits:
               memory: 1Gi
+          startupProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 24
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 30
+            failureThreshold: 3
           volumeMounts:
             - name: data
               mountPath: /data
