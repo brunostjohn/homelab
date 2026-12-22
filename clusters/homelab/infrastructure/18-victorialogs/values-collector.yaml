@@ -12,9 +12,9 @@ collector:
 resources:
   requests:
     cpu: 25m
-    memory: 48Mi
+    memory: 64Mi
   limits:
-    memory: 192Mi
+    memory: 512Mi
 
 tolerations:
   - operator: Exists
