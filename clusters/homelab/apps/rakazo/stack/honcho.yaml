@@ -54,7 +54,7 @@ spec:
           sizeLimit: 2Gi
       initContainers:
       - name: tokenizers
-        image: ghcr.io/brunostjohn/rakazo-embeddings:tei-1.9.4-bge-m3-5617a9f@sha256:d70d128c827016df77f6895b0a18e727868dbd32db3e28775b890c265f88eab7
+        image: ghcr.io/brunostjohn/rakazo-embeddings:tei-1.9.4-bge-m3-5617a9f@sha256:4ae3d7ecc71c3a33d89e60f188fc37710696f19184e2b8024785b9eed49e8d9d
         command: ["sh", "-ec", "mkdir -p /cache/tiktoken; cp /tokenizers/* /cache/tiktoken/"]
         securityContext:
           allowPrivilegeEscalation: false
@@ -202,7 +202,7 @@ spec:
           sizeLimit: 2Gi
       initContainers:
       - name: tokenizers
-        image: ghcr.io/brunostjohn/rakazo-embeddings:tei-1.9.4-bge-m3-5617a9f@sha256:d70d128c827016df77f6895b0a18e727868dbd32db3e28775b890c265f88eab7
+        image: ghcr.io/brunostjohn/rakazo-embeddings:tei-1.9.4-bge-m3-5617a9f@sha256:4ae3d7ecc71c3a33d89e60f188fc37710696f19184e2b8024785b9eed49e8d9d
         command: ["sh", "-ec", "mkdir -p /cache/tiktoken; cp /tokenizers/* /cache/tiktoken/"]
         securityContext:
           allowPrivilegeEscalation: false
