@@ -97,7 +97,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: server
-          image: docker.io/thijsvanloef/palworld-server-docker:v2.8.1
+          image: docker.io/thijsvanloef/palworld-server-docker:v2.8.3@sha256:dc140f4bc177ea5ccbf14df9658cb2c4bb42756d2986f7a59830740bc1ea4a97
           ports:
             - name: server
               containerPort: 8211
