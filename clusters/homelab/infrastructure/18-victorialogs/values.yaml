@@ -3,6 +3,15 @@ server:
   nodeSelector:
     homelab.zefirsroyal.cloud/storage-piraeus: "true"
   retentionPeriod: 30d
+  extraArgs:
+    envflag.enable: "true"
+    envflag.prefix: "VM_"
+    loggerFormat: "json"
+    http.shutdownDelay: "15s"
+    syslog.listenAddr.udp: ":5140"
+    syslog.listenAddr.tcp: ":5140"
+    syslog.useRemoteIP.udp: "true"
+    syslog.useRemoteIP.tcp: "true"
   persistentVolume:
     enabled: true
     storageClassName: piraeus-ha

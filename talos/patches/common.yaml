@@ -170,3 +170,25 @@ portSelector:
 ingress:
   - subnet: 10.0.0.0/8
   - subnet: 100.64.0.0/10
+---
+apiVersion: v1alpha1
+kind: NetworkRuleConfig
+name: allow-udm-bgp-and-syslog
+portSelector:
+  ports:
+    - 179
+    - 514
+  protocol: tcp
+ingress:
+  - subnet: 10.0.0.1/32
+  - subnet: 10.50.0.1/32
+---
+apiVersion: v1alpha1
+kind: NetworkRuleConfig
+name: allow-udm-syslog-udp
+portSelector:
+  ports:
+    - 514
+  protocol: udp
+ingress:
+  - subnet: 10.0.0.1/32

@@ -14,6 +14,15 @@ bpf:
   masquerade: true
   preallocateMaps: true
 
+loadBalancer:
+  algorithm: maglev
+  acceleration: best-effort
+
+bgpControlPlane:
+  enabled: true
+  statusReport:
+    enabled: true
+
 bandwidthManager:
   enabled: true
   bbr: true

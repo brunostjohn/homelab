@@ -1,0 +1,137 @@
+# Automated Cluster Hygiene — sweeps Evicted, stale Failed/OOMKilled/Unknown pods & stale Failed Jobs
+# Runs every 15 minutes with strict least-privilege RBAC (pods & batch/jobs delete ONLY — zero secrets/exec access)
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: pod-janitor
+  namespace: kube-system
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: pod-janitor
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "delete"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["get", "list", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: pod-janitor
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: pod-janitor
+subjects:
+  - kind: ServiceAccount
+    name: pod-janitor
+    namespace: kube-system
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: pod-janitor
+  namespace: kube-system
+spec:
+  schedule: "*/15 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 120
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: pod-janitor
+        spec:
+          serviceAccountName: pod-janitor
+          automountServiceAccountToken: true
+          restartPolicy: Never
+          priorityClassName: homelab-batch
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: janitor
+              image: docker.io/alpine/kubectl:1.37.4
+              command:
+                - /bin/sh
+                - -ec
+                - |
+                  NOW=$(date +%s)
+                  echo "=== Sweeping Evicted pods ==="
+                  kubectl get pods -A -o json | jq -r '
+                    .items[]
+                    | select(.status.reason == "Evicted" or .status.reason == "Shutdown" or .status.reason == "NodeAffinity" or .status.reason == "UnexpectedAdmissionError")
+                    | "\(.metadata.namespace) \(.metadata.name)"
+                  ' | while read -r ns name; do
+                    [ -z "$name" ] && continue
+                    echo "Deleting Evicted/dead pod $ns/$name"
+                    kubectl -n "$ns" delete pod "$name" --ignore-not-found --wait=false
+                  done
+
+                  echo "=== Sweeping Failed pods older than 15m ==="
+                  kubectl get pods -A -o json | jq -r --argjson now "$NOW" '
+                    .items[]
+                    | select(.status.phase == "Failed")
+                    | select((.metadata.creationTimestamp | fromdateiso8601) < ($now - 900))
+                    | "\(.metadata.namespace) \(.metadata.name)"
+                  ' | while read -r ns name; do
+                    [ -z "$name" ] && continue
+                    echo "Deleting stale Failed pod $ns/$name"
+                    kubectl -n "$ns" delete pod "$name" --ignore-not-found --wait=false
+                  done
+
+                  echo "=== Sweeping Succeeded pods older than 2h ==="
+                  kubectl get pods -A -o json | jq -r --argjson now "$NOW" '
+                    .items[]
+                    | select(.status.phase == "Succeeded")
+                    | select((.metadata.creationTimestamp | fromdateiso8601) < ($now - 7200))
+                    | "\(.metadata.namespace) \(.metadata.name)"
+                  ' | while read -r ns name; do
+                    [ -z "$name" ] && continue
+                    echo "Deleting stale Succeeded pod $ns/$name"
+                    kubectl -n "$ns" delete pod "$name" --ignore-not-found --wait=false
+                  done
+
+                  echo "=== Sweeping Failed Jobs older than 24h ==="
+                  kubectl get jobs -A -o json | jq -r --argjson now "$NOW" '
+                    .items[]
+                    | select((.status.failed // 0) > 0 and (.status.active // 0) == 0 and (.status.succeeded // 0) == 0)
+                    | select((.metadata.creationTimestamp | fromdateiso8601) < ($now - 86400))
+                    | "\(.metadata.namespace) \(.metadata.name)"
+                  ' | while read -r ns name; do
+                    [ -z "$name" ] && continue
+                    echo "Deleting stale Failed job $ns/$name"
+                    kubectl -n "$ns" delete job "$name" --ignore-not-found --wait=false
+                  done
+                  echo "Janitor sweep complete."
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 20m
+                  memory: 32Mi
+                limits:
+                  cpu: 200m
+                  memory: 128Mi
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir:
+                sizeLimit: 16Mi

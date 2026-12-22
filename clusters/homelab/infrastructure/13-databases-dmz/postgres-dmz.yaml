@@ -11,6 +11,8 @@ spec:
   imageName: docker.io/tensorchord/cloudnative-vectorchord:18.6-1.1.1
   primaryUpdateStrategy: unsupervised
   enablePDB: true
+  monitoring:
+    enablePodMonitor: true
   enableSuperuserAccess: true
   superuserSecret:
     name: postgres-dmz-superuser

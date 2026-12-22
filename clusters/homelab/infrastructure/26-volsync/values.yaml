@@ -1,0 +1,12 @@
+# VolSync — CSI snapshot-backed local immutable backups for Tier-1 piraeus-ha PVCs -> SeaweedFS
+replicaCount: 1
+manageCRDs: true
+metrics:
+  disableAuth: true
+resources:
+  requests:
+    cpu: 25m
+    memory: 64Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
