@@ -90,7 +90,7 @@ spec:
           volumes:
             - name: talos-secrets
               secret:
-                secretName: talos-backup-secrets
+                secretName: talos-backup
             - name: tmp
               emptyDir:
                 sizeLimit: 256Mi
