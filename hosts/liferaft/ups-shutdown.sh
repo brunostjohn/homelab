@@ -6,13 +6,37 @@ set -euo pipefail
 
 source /etc/liferaft/secrets.env
 STAGE="${1:-stage1}"
+DRY_RUN="${2:-}"
 
 notify_discord() {
   local msg="$1"
+  if [[ "$DRY_RUN" == "--dry-run" ]]; then
+    echo "[DRY-RUN] Discord alert (${STAGE}): ${msg}"
+    return 0
+  fi
   curl -fsSL -H "Content-Type: application/json" \
     -d "{\"content\":\"⚡ **UPS POWER ALERT (${STAGE})**: ${msg}\"}" \
     "${DISCORD_CRITICAL_WEBHOOK}" || true
 }
+
+if [[ "$STAGE" == "dry-run" || "$DRY_RUN" == "--dry-run" ]]; then
+  echo "=== UPS Shutdown Dry-Run Verification ==="
+  echo "1. VRRP MASTER VIP present: $(ip -4 addr show | grep -q '10.0.10.50/' && echo YES || echo NO)"
+  echo "2. NUT upsc telemetry (ups@10.0.69.67):"
+  upsc ups@10.0.69.67 2>/dev/null | grep -E '^(ups\.status|battery\.charge|battery\.runtime|ups\.load|ups\.model):'
+  echo "3. Talos bare-metal t4 (10.0.20.14) talosctl auth:"
+  talosctl --talosconfig /etc/liferaft/talosconfig -n 10.0.20.14 version --short | grep -E 'NODE:|Tag:'
+  echo "4. Proxmox API token auth (GET /status only — zero shutdowns):"
+  for entry in "s1:10.0.0.11" "s2:10.0.0.12" "s3:10.0.0.13"; do
+    node="${entry%%:*}"
+    ip="${entry#*:}"
+    code=$(curl -k -s -o /dev/null -w '%{http_code}' \
+      -H "Authorization: PVEAPIToken=${PVE_UPS_SHUTDOWN_TOKEN}" \
+      "https://${ip}:8006/api2/json/nodes/${node}/status")
+    echo "   ${node} (${ip}): HTTP ${code}"
+  done
+  exit 0
+fi
 
 if [[ "$STAGE" == "stage1" ]]; then
   # Only the active VRRP MASTER runs Stage 1 cluster shutdown to avoid duplicate commands
