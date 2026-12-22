@@ -1,6 +1,9 @@
 # Self-managed Argo CD 3.6.6 (retains break-glass local admin account so Authentik outage never locks you out!)
 global:
   domain: argocd.infra.zefirsroyal.cloud
+  hostAliases:
+    - ip: "10.96.254.43"
+      hostnames: ["auth.zefirsroyal.cloud"]
 
 configs:
   params:
@@ -45,9 +48,6 @@ repoServer:
 
 server:
   replicas: 2
-  hostAliases:
-    - ip: "10.96.254.43"
-      hostnames: ["auth.zefirsroyal.cloud"]
   resources:
     requests:
       cpu: 50m
