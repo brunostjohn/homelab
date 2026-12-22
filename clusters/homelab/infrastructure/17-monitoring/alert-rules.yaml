@@ -53,3 +53,31 @@ spec:
             severity: critical
           annotations:
             summary: "Cilium policy-denied spike from {{ $labels.source_namespace }} -> {{ $labels.destination_namespace }}!"
+        - alert: HomelabPostgresPVCWarning
+          expr: (kubelet_volume_stats_used_bytes{namespace=~"databases|databases-dmz"} / kubelet_volume_stats_capacity_bytes{namespace=~"databases|databases-dmz"}) > 0.75
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Postgres PVC {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} is >75% full — check table/WAL bloat!"
+        - alert: HomelabPostgresPVCCritical
+          expr: (kubelet_volume_stats_used_bytes{namespace=~"databases|databases-dmz"} / kubelet_volume_stats_capacity_bytes{namespace=~"databases|databases-dmz"}) > 0.85
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Postgres PVC {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} is >85% full!"
+        - alert: HomelabPostgresWALArchivingFailing
+          expr: increase(cnpg_pg_stat_archiver_failed_count[15m]) > 3
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "CNPG WAL archiving to SeaweedFS S3 failing on {{ $labels.pod }}!"
+        - alert: HomelabPostgresBackupStale
+          expr: (time() - cnpg_collector_last_available_backup_timestamp) > 129600
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: "No successful CNPG S3 backup for {{ $labels.pod }} in >36h!"

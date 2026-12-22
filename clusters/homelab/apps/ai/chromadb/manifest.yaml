@@ -1,4 +1,47 @@
-# ChromaDB Vector Store (piraeus-ha 4Gi, token auth via Infisical EU /ai/chromadb)
+# ChromaDB Vector Store (piraeus-ha 4Gi + Litestream S3 backup, token auth via Infisical EU /ai/chromadb)
+---
+apiVersion: secrets.infisical.com/v1alpha1
+kind: InfisicalSecret
+metadata:
+  name: litestream-s3-creds
+  namespace: ai
+spec:
+  hostAPI: https://eu.infisical.com/api
+  resyncInterval: 300
+  authentication:
+    universalAuth:
+      credentialsRef:
+        secretName: infisical-core-auth
+        secretNamespace: security
+      secretsScope:
+        projectSlug: homelab-core-zff-f
+        envSlug: prod
+        secretsPath: /infra/litestream
+  managedKubeSecretReferences:
+    - secretName: litestream-s3-creds
+      secretNamespace: ai
+      creationPolicy: Owner
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: chromadb-litestream
+  namespace: ai
+data:
+  litestream.yml: |
+    access-key-id: ${AWS_ACCESS_KEY_ID}
+    secret-access-key: ${AWS_SECRET_ACCESS_KEY}
+    dbs:
+      - path: /index_data/chroma.sqlite3
+        replica:
+          type: s3
+          bucket: backups-litestream
+          path: ai/chromadb/chroma.sqlite3
+          endpoint: http://s3.storage.svc.cluster.local:8333
+          region: us-east-1
+          force-path-style: true
+          sync-interval: 30s
+          retention: 168h
 ---
 apiVersion: secrets.infisical.com/v1alpha1
 kind: InfisicalSecret
@@ -59,6 +102,8 @@ spec:
       securityContext:
         seccompProfile:
           type: RuntimeDefault
+      nodeSelector:
+        homelab.zefirsroyal.cloud/storage-piraeus: "true"
       containers:
         - name: chromadb
           image: ghcr.io/chroma-core/chroma:0.5.5
@@ -105,10 +150,37 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /index_data
+        - name: litestream
+          image: docker.io/litestream/litestream:0.5.21
+          args: ["replicate", "-config", "/etc/litestream/litestream.yml"]
+          envFrom:
+            - secretRef:
+                name: litestream-s3-creds
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          volumeMounts:
+            - name: data
+              mountPath: /index_data
+            - name: litestream-cfg
+              mountPath: /etc/litestream
+              readOnly: true
       volumes:
         - name: data
           persistentVolumeClaim:
             claimName: chromadb-data
+        - name: litestream-cfg
+          configMap:
+            name: chromadb-litestream
 ---
 apiVersion: v1
 kind: Service
@@ -152,4 +224,11 @@ spec:
             - port: "53"
               protocol: UDP
             - port: "53"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: storage
+      toPorts:
+        - ports:
+            - port: "8333"
               protocol: TCP

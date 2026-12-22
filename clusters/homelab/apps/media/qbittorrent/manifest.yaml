@@ -1,4 +1,25 @@
-# qBittorrent (rootless home-operations UID 1001, hostUsers:false, direct WAN with Cilium RFC1918 LAN egress block!)
+# qBittorrent (rootless home-operations UID 1001, hostUsers:false, Litestream S3 backup, direct WAN with Cilium RFC1918 LAN egress block!)
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: qbittorrent-litestream
+  namespace: media
+data:
+  litestream.yml: |
+    access-key-id: ${AWS_ACCESS_KEY_ID}
+    secret-access-key: ${AWS_SECRET_ACCESS_KEY}
+    dbs:
+      - path: /config/qBittorrent/torrents.db
+        replica:
+          type: s3
+          bucket: backups-litestream
+          path: media/qbittorrent/torrents.db
+          endpoint: http://s3.storage.svc.cluster.local:8333
+          region: us-east-1
+          force-path-style: true
+          sync-interval: 30s
+          retention: 168h
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -42,6 +63,8 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
+      nodeSelector:
+        homelab.zefirsroyal.cloud/storage-piraeus: "true"
       containers:
         - name: qbittorrent
           image: ghcr.io/home-operations/qbittorrent:5.3.1
@@ -109,10 +132,37 @@ spec:
               memory: 32Mi
             limits:
               memory: 128Mi
+        - name: litestream
+          image: docker.io/litestream/litestream:0.5.21
+          args: ["replicate", "-config", "/etc/litestream/litestream.yml"]
+          envFrom:
+            - secretRef:
+                name: litestream-s3-creds
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          volumeMounts:
+            - name: config
+              mountPath: /config
+            - name: litestream-cfg
+              mountPath: /etc/litestream
+              readOnly: true
       volumes:
         - name: config
           persistentVolumeClaim:
             claimName: qbittorrent-config
+        - name: litestream-cfg
+          configMap:
+            name: qbittorrent-litestream
         - name: media
           persistentVolumeClaim:
             claimName: media-library
@@ -189,6 +239,13 @@ spec:
             - port: "53"
               protocol: UDP
             - port: "53"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: storage
+      toPorts:
+        - ports:
+            - port: "8333"
               protocol: TCP
     - toCIDRSet:
         - cidr: 0.0.0.0/0

@@ -1,4 +1,47 @@
-# Opengist (piraeus-ha git repo storage + rootless UserNS + Zero-Trust NetPol)
+# Opengist (piraeus-ha git repo storage + Litestream S3 backup + rootless UserNS + Zero-Trust NetPol)
+---
+apiVersion: secrets.infisical.com/v1alpha1
+kind: InfisicalSecret
+metadata:
+  name: litestream-s3-creds
+  namespace: tools
+spec:
+  hostAPI: https://eu.infisical.com/api
+  resyncInterval: 300
+  authentication:
+    universalAuth:
+      credentialsRef:
+        secretName: infisical-core-auth
+        secretNamespace: security
+      secretsScope:
+        projectSlug: homelab-core-zff-f
+        envSlug: prod
+        secretsPath: /infra/litestream
+  managedKubeSecretReferences:
+    - secretName: litestream-s3-creds
+      secretNamespace: tools
+      creationPolicy: Owner
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: opengist-litestream
+  namespace: tools
+data:
+  litestream.yml: |
+    access-key-id: ${AWS_ACCESS_KEY_ID}
+    secret-access-key: ${AWS_SECRET_ACCESS_KEY}
+    dbs:
+      - path: /opengist/opengist.db
+        replica:
+          type: s3
+          bucket: backups-litestream
+          path: tools/opengist/opengist.db
+          endpoint: http://s3.storage.svc.cluster.local:8333
+          region: us-east-1
+          force-path-style: true
+          sync-interval: 30s
+          retention: 168h
 ---
 apiVersion: secrets.infisical.com/v1alpha1
 kind: InfisicalSecret
@@ -63,6 +106,8 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
+      nodeSelector:
+        homelab.zefirsroyal.cloud/storage-piraeus: "true"
       containers:
         - name: opengist
           image: ghcr.io/thomiceli/opengist:1.15.3
@@ -107,10 +152,37 @@ spec:
               mountPath: /opengist
             - name: tmp
               mountPath: /tmp
+        - name: litestream
+          image: docker.io/litestream/litestream:0.5.21
+          args: ["replicate", "-config", "/etc/litestream/litestream.yml"]
+          envFrom:
+            - secretRef:
+                name: litestream-s3-creds
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          volumeMounts:
+            - name: data
+              mountPath: /opengist
+            - name: litestream-cfg
+              mountPath: /etc/litestream
+              readOnly: true
       volumes:
         - name: data
           persistentVolumeClaim:
             claimName: opengist-data
+        - name: litestream-cfg
+          configMap:
+            name: opengist-litestream
         - name: tmp
           emptyDir:
             sizeLimit: 64Mi
@@ -179,6 +251,13 @@ spec:
       toPorts:
         - ports:
             - port: "9000"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: storage
+      toPorts:
+        - ports:
+            - port: "8333"
               protocol: TCP
     - toEndpoints:
         - matchLabels:

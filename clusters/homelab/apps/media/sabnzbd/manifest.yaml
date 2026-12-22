@@ -1,4 +1,25 @@
-# SABnzbd (rootless home-operations UID 1001, hostUsers:false, piraeus-ha config, RWX media-library)
+# SABnzbd (rootless home-operations UID 1001, hostUsers:false, piraeus-ha config + Litestream S3 backup, RWX media-library)
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sabnzbd-litestream
+  namespace: media
+data:
+  litestream.yml: |
+    access-key-id: ${AWS_ACCESS_KEY_ID}
+    secret-access-key: ${AWS_SECRET_ACCESS_KEY}
+    dbs:
+      - path: /config/admin/history1.db
+        replica:
+          type: s3
+          bucket: backups-litestream
+          path: media/sabnzbd/history1.db
+          endpoint: http://s3.storage.svc.cluster.local:8333
+          region: us-east-1
+          force-path-style: true
+          sync-interval: 30s
+          retention: 168h
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -42,6 +63,8 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
+      nodeSelector:
+        homelab.zefirsroyal.cloud/storage-piraeus: "true"
       containers:
         - name: sabnzbd
           image: ghcr.io/home-operations/sabnzbd:5.2.0
@@ -101,10 +124,37 @@ spec:
               memory: 32Mi
             limits:
               memory: 128Mi
+        - name: litestream
+          image: docker.io/litestream/litestream:0.5.21
+          args: ["replicate", "-config", "/etc/litestream/litestream.yml"]
+          envFrom:
+            - secretRef:
+                name: litestream-s3-creds
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          volumeMounts:
+            - name: config
+              mountPath: /config
+            - name: litestream-cfg
+              mountPath: /etc/litestream
+              readOnly: true
       volumes:
         - name: config
           persistentVolumeClaim:
             claimName: sabnzbd-config
+        - name: litestream-cfg
+          configMap:
+            name: sabnzbd-litestream
         - name: media
           persistentVolumeClaim:
             claimName: media-library

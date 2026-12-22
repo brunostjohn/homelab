@@ -1,4 +1,57 @@
-# Karakeep / Hoarder (marks.zefirsroyal.cloud, piraeus-ha SQLite + Meilisearch, SeaweedFS S3 karakeep-assets)
+# Karakeep / Hoarder (marks.zefirsroyal.cloud, piraeus-ha SQLite + Litestream S3 backup + Meilisearch, SeaweedFS S3 karakeep-assets)
+---
+apiVersion: secrets.infisical.com/v1alpha1
+kind: InfisicalSecret
+metadata:
+  name: litestream-s3-creds
+  namespace: personal
+spec:
+  hostAPI: https://eu.infisical.com/api
+  resyncInterval: 300
+  authentication:
+    universalAuth:
+      credentialsRef:
+        secretName: infisical-core-auth
+        secretNamespace: security
+      secretsScope:
+        projectSlug: homelab-core-zff-f
+        envSlug: prod
+        secretsPath: /infra/litestream
+  managedKubeSecretReferences:
+    - secretName: litestream-s3-creds
+      secretNamespace: personal
+      creationPolicy: Owner
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: karakeep-litestream
+  namespace: personal
+data:
+  litestream.yml: |
+    access-key-id: ${AWS_ACCESS_KEY_ID}
+    secret-access-key: ${AWS_SECRET_ACCESS_KEY}
+    dbs:
+      - path: /data/db.db
+        replica:
+          type: s3
+          bucket: backups-litestream
+          path: personal/karakeep/db.db
+          endpoint: http://s3.storage.svc.cluster.local:8333
+          region: us-east-1
+          force-path-style: true
+          sync-interval: 15s
+          retention: 168h
+      - path: /data/queue.db
+        replica:
+          type: s3
+          bucket: backups-litestream
+          path: personal/karakeep/queue.db
+          endpoint: http://s3.storage.svc.cluster.local:8333
+          region: us-east-1
+          force-path-style: true
+          sync-interval: 30s
+          retention: 168h
 ---
 apiVersion: secrets.infisical.com/v1alpha1
 kind: InfisicalSecret
@@ -164,6 +217,8 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
+      nodeSelector:
+        homelab.zefirsroyal.cloud/storage-piraeus: "true"
       containers:
         - name: meilisearch
           image: docker.io/getmeili/meilisearch:v1.11.3
@@ -241,6 +296,8 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
+      nodeSelector:
+        homelab.zefirsroyal.cloud/storage-piraeus: "true"
       containers:
         - name: karakeep
           image: ghcr.io/hoarder-app/hoarder:0.35.0
@@ -304,10 +361,37 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /data
+        - name: litestream
+          image: docker.io/litestream/litestream:0.5.21
+          args: ["replicate", "-config", "/etc/litestream/litestream.yml"]
+          envFrom:
+            - secretRef:
+                name: litestream-s3-creds
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: litestream-cfg
+              mountPath: /etc/litestream
+              readOnly: true
       volumes:
         - name: data
           persistentVolumeClaim:
             claimName: karakeep-data
+        - name: litestream-cfg
+          configMap:
+            name: karakeep-litestream
 ---
 apiVersion: v1
 kind: Service
