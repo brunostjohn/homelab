@@ -1,4 +1,25 @@
-# Audiobookshelf (audiobookshelf.zefirsroyal.cloud, rootless UID 1001, piraeus-ha config/metadata, READ-ONLY /data media!)
+# Audiobookshelf (audiobookshelf.zefirsroyal.cloud, rootless UID 1001, piraeus-ha config/metadata + Litestream S3 backup, READ-ONLY /data media!)
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: audiobookshelf-litestream
+  namespace: media
+data:
+  litestream.yml: |
+    access-key-id: ${AWS_ACCESS_KEY_ID}
+    secret-access-key: ${AWS_SECRET_ACCESS_KEY}
+    dbs:
+      - path: /config/absdatabase.sqlite
+        replica:
+          type: s3
+          bucket: backups-litestream
+          path: media/audiobookshelf/absdatabase.sqlite
+          endpoint: http://s3.storage.svc.cluster.local:8333
+          region: us-east-1
+          force-path-style: true
+          sync-interval: 15s
+          retention: 168h
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -42,6 +63,8 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
+      nodeSelector:
+        homelab.zefirsroyal.cloud/storage-piraeus: "true"
       containers:
         - name: audiobookshelf
           image: ghcr.io/advplyr/audiobookshelf:2.38.0
@@ -76,10 +99,38 @@ spec:
             - name: media
               mountPath: /data
               readOnly: true
+        - name: litestream
+          image: docker.io/litestream/litestream:0.5.21
+          args: ["replicate", "-config", "/etc/litestream/litestream.yml"]
+          envFrom:
+            - secretRef:
+                name: litestream-s3-creds
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              subPath: config
+            - name: litestream-cfg
+              mountPath: /etc/litestream
+              readOnly: true
       volumes:
         - name: config
           persistentVolumeClaim:
             claimName: audiobookshelf-config
+        - name: litestream-cfg
+          configMap:
+            name: audiobookshelf-litestream
         - name: media
           persistentVolumeClaim:
             claimName: media-library

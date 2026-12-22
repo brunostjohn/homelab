@@ -30,6 +30,10 @@ spec:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: tools
         - matchLabels:
+            k8s:io.kubernetes.pod.namespace: media
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: ai
+        - matchLabels:
             k8s:io.kubernetes.pod.namespace: dmz
       toPorts:
         - ports:

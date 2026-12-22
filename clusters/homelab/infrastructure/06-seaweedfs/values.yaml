@@ -7,6 +7,8 @@ global:
 
 master:
   replicas: 1
+  nodeSelector: |
+    homelab.zefirsroyal.cloud/storage-piraeus: "true"
   data:
     type: persistentVolumeClaim
     size: 5Gi
@@ -39,6 +41,8 @@ volume:
 
 filer:
   replicas: 1
+  nodeSelector: |
+    homelab.zefirsroyal.cloud/storage-piraeus: "true"
   s3:
     enabled: true
     enableAuth: true

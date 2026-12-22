@@ -1,4 +1,25 @@
-# Wizarr (hellothere.zefirsroyal.cloud, Jellyfin invitations, piraeus-ha 2Gi database)
+# Wizarr (hellothere.zefirsroyal.cloud, Jellyfin invitations, piraeus-ha 2Gi database + Litestream S3 backup)
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: wizarr-litestream
+  namespace: media
+data:
+  litestream.yml: |
+    access-key-id: ${AWS_ACCESS_KEY_ID}
+    secret-access-key: ${AWS_SECRET_ACCESS_KEY}
+    dbs:
+      - path: /data/database/database.db
+        replica:
+          type: s3
+          bucket: backups-litestream
+          path: media/wizarr/database.db
+          endpoint: http://s3.storage.svc.cluster.local:8333
+          region: us-east-1
+          force-path-style: true
+          sync-interval: 30s
+          retention: 168h
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -37,6 +58,8 @@ spec:
       securityContext:
         seccompProfile:
           type: RuntimeDefault
+      nodeSelector:
+        homelab.zefirsroyal.cloud/storage-piraeus: "true"
       containers:
         - name: wizarr
           image: ghcr.io/wizarrrr/wizarr:4.2.0-beta.3
@@ -55,10 +78,37 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /data/database
+        - name: litestream
+          image: docker.io/litestream/litestream:0.5.21
+          args: ["replicate", "-config", "/etc/litestream/litestream.yml"]
+          envFrom:
+            - secretRef:
+                name: litestream-s3-creds
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          volumeMounts:
+            - name: data
+              mountPath: /data/database
+            - name: litestream-cfg
+              mountPath: /etc/litestream
+              readOnly: true
       volumes:
         - name: data
           persistentVolumeClaim:
             claimName: wizarr-data
+        - name: litestream-cfg
+          configMap:
+            name: wizarr-litestream
 ---
 apiVersion: v1
 kind: Service
