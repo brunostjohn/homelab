@@ -1,0 +1,155 @@
+# CrowdSec Envoy Proxy ext_authz Bouncer (LAPI IP decisions + CrowdSec AppSec WAF)
+# Enforces real-time bans and virtual patching on Envoy public-gateway (LAN/Tailscale exempt, WAF fail-open)
+---
+apiVersion: secrets.infisical.com/v1alpha1
+kind: InfisicalSecret
+metadata:
+  name: crowdsec-bouncer-secret
+  namespace: security
+spec:
+  hostAPI: https://eu.infisical.com/api
+  resyncInterval: 300
+  authentication:
+    universalAuth:
+      credentialsRef:
+        secretName: infisical-core-auth
+        secretNamespace: security
+      secretsScope:
+        projectSlug: homelab-core-zff-f
+        envSlug: prod
+        secretsPath: /security/crowdsec-bouncer
+  managedKubeSecretReferences:
+    - secretName: crowdsec-bouncer-secret
+      secretNamespace: security
+      creationPolicy: Owner
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: envoy-proxy-bouncer
+  namespace: security
+  labels:
+    app.kubernetes.io/name: envoy-proxy-bouncer
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: envoy-proxy-bouncer
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: envoy-proxy-bouncer
+    spec:
+      automountServiceAccountToken: false
+      hostUsers: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: bouncer
+          image: ghcr.io/kdwils/envoy-proxy-bouncer:v0.8.5
+          args: ["serve"]
+          ports:
+            - name: grpc
+              containerPort: 8080
+            - name: http
+              containerPort: 8081
+          env:
+            - name: ENVOY_BOUNCER_SERVER_GRPCPORT
+              value: "8080"
+            - name: ENVOY_BOUNCER_SERVER_HTTPPORT
+              value: "8081"
+            - name: ENVOY_BOUNCER_SERVER_LOGLEVEL
+              value: "info"
+            - name: ENVOY_BOUNCER_BOUNCER_ENABLED
+              value: "true"
+            - name: ENVOY_BOUNCER_BOUNCER_NAME
+              value: "envoy-bouncer"
+            - name: ENVOY_BOUNCER_BOUNCER_LAPIURL
+              value: "http://crowdsec-service.security.svc.cluster.local:8080"
+            - name: ENVOY_BOUNCER_BOUNCER_APIKEY
+              valueFrom:
+                secretKeyRef:
+                  name: crowdsec-bouncer-secret
+                  key: BOUNCER_KEY
+            - name: ENVOY_BOUNCER_BOUNCER_METRICS
+              value: "true"
+            - name: ENVOY_BOUNCER_WAF_ENABLED
+              value: "true"
+            - name: ENVOY_BOUNCER_WAF_APPSECURL
+              value: "http://crowdsec-appsec-service.security.svc.cluster.local:7422"
+            - name: ENVOY_BOUNCER_WAF_APIKEY
+              valueFrom:
+                secretKeyRef:
+                  name: crowdsec-bouncer-secret
+                  key: BOUNCER_KEY
+            - name: ENVOY_BOUNCER_WAF_HTTPTIMEOUT
+              value: "3s"
+            - name: ENVOY_BOUNCER_WAF_FAILOPEN
+              value: "true"
+            - name: ENVOY_BOUNCER_TRUSTEDPROXIES
+              value: "10.0.0.0/8,100.64.0.0/10"
+            - name: ENVOY_BOUNCER_EXEMPTIPS
+              value: "10.0.0.0/8,100.64.0.0/10"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          readinessProbe:
+            tcpSocket:
+              port: grpc
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: grpc
+            initialDelaySeconds: 10
+            periodSeconds: 20
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: envoy-proxy-bouncer
+  namespace: security
+  labels:
+    app.kubernetes.io/name: envoy-proxy-bouncer
+spec:
+  selector:
+    app.kubernetes.io/name: envoy-proxy-bouncer
+  ports:
+    - name: grpc
+      appProtocol: grpc
+      port: 8080
+      targetPort: grpc
+    - name: http
+      port: 8081
+      targetPort: http
+---
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: allow-envoy-extauth-bouncer
+  namespace: security
+spec:
+  from:
+    - group: gateway.envoyproxy.io
+      kind: SecurityPolicy
+      namespace: networking
+    - group: gateway.envoyproxy.io
+      kind: SecurityPolicy
+      namespace: dmz
+  to:
+    - group: ""
+      kind: Service
+      name: envoy-proxy-bouncer

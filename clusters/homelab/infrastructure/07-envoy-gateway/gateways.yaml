@@ -46,26 +46,8 @@ metadata:
   name: public-dmz-proxy-config
   namespace: networking
 spec:
-  telemetry:
-    accessLog:
-      settings:
-        - format:
-            type: JSON
-            json:
-              start_time: "%START_TIME%"
-              method: "%REQ(:METHOD)%"
-              path: "%REQ(X-ENVOY-ORIGINAL-PATH?:PATH)%"
-              protocol: "%PROTOCOL%"
-              response_code: "%RESPONSE_CODE%"
-              duration_ms: "%DURATION%"
-              authority: "%REQ(:AUTHORITY)%"
-              client_ip: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
-              x_forwarded_for: "%REQ(X-FORWARDED-FOR)%"
-              user_agent: "%REQ(USER-AGENT)%"
-          sinks:
-            - type: File
-              file:
-                path: /dev/stdout
+  # Uses Envoy Gateway's native typed JSON access logs to /dev/stdout, which match
+  # CrowdSec's yanis-kouidri/envoy-logs parser (:authority, downstream_remote_address, x-envoy-origin-path, response_code)
   provider:
     type: Kubernetes
     kubernetes:
