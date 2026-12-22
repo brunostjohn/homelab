@@ -118,6 +118,9 @@ spec:
     spec:
       automountServiceAccountToken: false
       hostUsers: false
+      hostAliases:
+        - ip: "10.96.254.43"
+          hostnames: ["auth.zefirsroyal.cloud"]
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
@@ -141,6 +144,26 @@ spec:
               value: "Homelab Fleet"
             - name: KOMODO_LOCAL_AUTH
               value: "true"
+            - name: KOMODO_OIDC_ENABLED
+              value: "true"
+            - name: KOMODO_OIDC_PROVIDER
+              value: "https://auth.zefirsroyal.cloud/application/o/komodo/"
+            - name: KOMODO_OIDC_USE_FULL_EMAIL
+              value: "false"
+            - name: KOMODO_DISABLE_USER_REGISTRATION
+              value: "false"
+            - name: KOMODO_ENABLE_NEW_USERS
+              value: "true"
+            - name: KOMODO_OIDC_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: komodo-secrets
+                  key: KOMODO_OIDC_CLIENT_ID
+            - name: KOMODO_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: komodo-secrets
+                  key: KOMODO_OIDC_CLIENT_SECRET
             - name: KOMODO_DATABASE_ADDRESS
               value: "komodo-mongo.gitops.svc.cluster.local:27017"
             - name: KOMODO_DATABASE_USERNAME

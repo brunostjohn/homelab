@@ -226,6 +226,8 @@ spec:
         - ports:
             - port: "443"
               protocol: TCP
+            - port: "10443"
+              protocol: TCP
     - toEntities:
         - world
       toPorts:
