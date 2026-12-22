@@ -1,17 +1,17 @@
 # Network & Cluster Optimization + Next-Level Security Roadmap
 
-Prioritized upgrade plan derived from a live audit of the UniFi Network stack (`UDM Pro`, `USW-Aggregation`, `USW-Pro-Max-24-PoE`, `USW-Enterprise-8-PoE`, `USW-Flex-2.5G-5`, `2× U7 Pro`) and the Talos / Proxmox / TrueNAS / Cilium / Security cluster.
+Tracking the UniFi Network stack (`UDM Pro`, `USW-Aggregation`, `USW-Pro-Max-24-PoE`, `USW-Enterprise-8-PoE`, `USW-Flex-2.5G-5`, `2× U7 Pro`) and the Talos / Proxmox / TrueNAS / Cilium / Security cluster upgrades.
+
+## Completed Upgrades (Live in Production)
+- **UniFi Perimeter & Switching**: Upgraded IPS engine to **Suricata 8**, scoped IPS off `Servers`/`Management`, suppressed `10.3.0.0/16` SSH scan false positive, deleted `temporary oopsie coverage` & duplicate `allow yapping`, enforced strict **MTU 1500** everywhere (Proxmox `vmbr0`/taps + TrueNAS `s1`/`s3` persisted via `midclt`), broke out `IoT` & `Management` zones with rogue DNS/DoT blocks, enabled DHCP Snooping + Honeypots, aligned RSTP tiers (`0 → 4096 → 8192`) + Auto STP Edge + Flow Control, tuned dual `U7 Pro` Wi-Fi 7 (`320 MHz` 6 GHz, balanced 5 GHz power, `802.11r` Fast Roaming, Proxy ARP, DTIM 3), moved `office-camera` to `Management` VLAN 7, and wired **UDM Pro SIEM Syslog → VictoriaLogs (`10.0.30.26:514`)**.
+- **Cilium eBGP + 4-Way ECMP**: Enabled Cilium Native Routing + BBR + WireGuard + **Maglev** + **XDP `best-effort`** + **eBGP Control Plane (ASN `64513` ↔ UDM Pro FRR ASN `65510`, `maximum-paths 4`)** for `/32` LoadBalancer VIP ECMP with `3s/9s` timers and `120s` Graceful Restart.
+- **Observability & Alerting**: Enabled cluster-wide Prometheus ServiceMonitor/PodMonitor discovery across Cilium, Hubble, Tetragon, CrowdSec, Envoy Gateway/proxies, SeaweedFS, CNPG Postgres, RabbitMQ, Cert-Manager, Trivy, KEDA, VolSync, `nut-exporter` (UniFi UPS 2U), and Proxmox `node_exporter` (with TrueNAS ZFS & `proxmox_host_reboot_required` metrics). Deployed `victoria-logs-collector` DaemonSet + real weekly S3 etcd backup freshness/size verification (`just dr-test`).
+- **Security Hardening**: Fixed Tetragon `TracingPolicyNamespaced` targeting (`Sigkill` on `dmz`/`identity`), added 3 eBPF EDR policies (kernel modules, suspicious net tools, sensitive host reads), replaced `rakazo` `cluster-admin` with least-privilege RBAC + default-deny CNP, added CEL `disallow-hostpath-and-dangerous-caps`, hardened Proxmox SSH (`key-only`) + `unattended-upgrades` + BBR/FQ, pinned `democratic-csi`, and exposed Hubble/Goldilocks behind `internal-gateway`.
+- **Cluster Hygiene & Resilience**: Deployed `pod-janitor` (15m Evicted/Failed pod sweeper), `descheduler` (rebalancing), **KEDA + HTTP Add-on** (zero-waste scale-to-zero for `ai/comfyui`), and **VolSync + `piraeus-ha-snap`** LVM-thin CSI snapshots.
 
 ---
 
-## Priority Legend
-- **P0 (Immediate / Highest ROI)** — Real bugs, active bottlenecks, or glaring security gaps fixable right now with zero hardware spend.
-- **P1 (High-Impact Tuning)** — Architectural upgrades delivering major throughput, latency, or security jumps.
-- **P2 (Hardware & Defense-in-Depth)** — Physical NIC upgrades and advanced hardening.
-
----
-
-## Part 1: UniFi Network Overhaul (10× Speed, Efficiency & Segmentation)
+## Remaining Future Upgrades (Hardware & Optional P2)
 
 ### P0 — Fix Immediately (Zero Hardware Cost)
 

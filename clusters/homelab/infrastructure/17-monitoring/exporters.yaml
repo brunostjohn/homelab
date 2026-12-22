@@ -261,6 +261,80 @@ spec:
           replacement: s3.pve
 ---
 # UniFi UPS 2U NUT Prometheus Exporter (scrapes ups@10.0.69.67:3493)
+# Uses a tiny stdlib Python exporter because UniFi's upsd 2.8.0 prefixes VER with "OK ",
+# breaking go-nut and hon95 parsers. Zero dependencies, rootless, read-only rootfs.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nut-exporter-script
+  namespace: monitoring
+data:
+  exporter.py: |
+    import http.server, re, socket
+
+    NUT_HOST, NUT_PORT, UPS_NAME = "10.0.69.67", 3493, "ups"
+    VAR_RE = re.compile(r'^VAR\s+\S+\s+(\S+)\s+"([^"]*)"$')
+
+    def scrape_nut():
+        s = socket.create_connection((NUT_HOST, NUT_PORT), timeout=4)
+        try:
+            s.settimeout(4)
+            s.sendall(f"LIST VAR {UPS_NAME}\nLOGOUT\n".encode())
+            chunks = []
+            while True:
+                d = s.recv(4096)
+                if not d:
+                    break
+                chunks.append(d)
+                if b"END LIST VAR" in d:
+                    break
+        finally:
+            s.close()
+        out = {}
+        for line in b"".join(chunks).decode("utf-8", "replace").splitlines():
+            m = VAR_RE.match(line.strip())
+            if m:
+                out[m.group(1)] = m.group(2)
+        return out
+
+    def render_metrics():
+        try:
+            v = scrape_nut()
+            if not v:
+                return "nut_up{ups=\"ups\"} 0\n"
+            lines = ['nut_up{ups="ups"} 1']
+            if "battery.charge" in v:
+                lines.append(f'nut_battery_charge{{ups="ups"}} {float(v["battery.charge"]) / 100.0:.4f}')
+            if "battery.runtime" in v:
+                lines.append(f'nut_battery_runtime_seconds{{ups="ups"}} {float(v["battery.runtime"]):.1f}')
+            if "battery.voltage" in v:
+                lines.append(f'nut_battery_voltage_volts{{ups="ups"}} {float(v["battery.voltage"]):.2f}')
+            if "input.voltage" in v:
+                lines.append(f'nut_input_voltage_volts{{ups="ups"}} {float(v["input.voltage"]):.2f}')
+            if "ups.load" in v:
+                lines.append(f'nut_load_ratio{{ups="ups"}} {float(v["ups.load"]) / 100.0:.4f}')
+            if "ups.realpower" in v:
+                lines.append(f'nut_power_watts{{ups="ups"}} {float(v["ups.realpower"]):.1f}')
+            flags = set(v.get("ups.status", "").split())
+            for st in ("OL", "OB", "LB", "CHRG"):
+                lines.append(f'nut_status{{ups="ups",status="{st}"}} {1 if st in flags else 0}')
+            return "\n".join(lines) + "\n"
+        except Exception:
+            return 'nut_up{ups="ups"} 0\n'
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = render_metrics().encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; version=0.0.4")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        def log_message(self, *args):
+            pass
+
+    http.server.ThreadingHTTPServer(("0.0.0.0", 9995), Handler).serve_forever()
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -288,14 +362,8 @@ spec:
           type: RuntimeDefault
       containers:
         - name: nut-exporter
-          image: docker.io/hon95/prometheus-nut-exporter:1.2.1
-          env:
-            - name: HTTP_PORT
-              value: "9995"
-            - name: HTTP_PATH
-              value: /nut
-            - name: RUST_LOG
-              value: info
+          image: docker.io/library/python:3.13-alpine
+          command: ["python3", "-u", "/app/exporter.py"]
           ports:
             - name: metrics
               containerPort: 9995
@@ -314,13 +382,21 @@ spec:
           readinessProbe:
             tcpSocket:
               port: metrics
-            initialDelaySeconds: 5
+            initialDelaySeconds: 3
             periodSeconds: 15
           livenessProbe:
             tcpSocket:
               port: metrics
-            initialDelaySeconds: 15
+            initialDelaySeconds: 10
             periodSeconds: 30
+          volumeMounts:
+            - name: script
+              mountPath: /app
+              readOnly: true
+      volumes:
+        - name: script
+          configMap:
+            name: nut-exporter-script
 ---
 apiVersion: v1
 kind: Service
@@ -350,8 +426,6 @@ spec:
       app.kubernetes.io/name: nut-exporter
   endpoints:
     - port: metrics
-      path: /nut
-      params:
-        target: ["10.0.69.67:3493"]
+      path: /metrics
       interval: 30s
       scrapeTimeout: 10s

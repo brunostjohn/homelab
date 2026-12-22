@@ -8,12 +8,12 @@ How this homelab's defense-in-depth stack works in practice and how to inspect a
 
 | Layer | Technology | What It Enforces |
 | :--- | :--- | :--- |
-| **1. Perimeter & VLANs** | UniFi UDM Pro (ZBF + IPS) + VLAN 50 DMZ | Only ports `443/tcp` (Envoy DMZ), `25565/tcp` (Minecraft), `8211/udp` (Palworld) enter VLAN 50 DMZ; DMZ → Internal blocked. |
+| **1. Perimeter, SIEM & VLANs** | UniFi UDM Pro (ZBF + Suricata 8 IPS + Honeypots) + VLAN 50 DMZ | Only ports `443/tcp` (Envoy DMZ), `25565/tcp` (Minecraft), `8211/udp` (Palworld) enter VLAN 50 DMZ; IoT/DMZ isolated; all UDM Pro firewall/IPS/admin logs stream live to VictoriaLogs SIEM (`10.0.30.26:514`). |
 | **2. Edge WAF & Rate Limit** | Envoy Gateway + CrowdSec LAPI/AppSec + `envoy-proxy-bouncer` | 15k+ community IP blocklist + real-time HTTP/CVE/path-traversal banning + `120 req/min` per-IP rate limit + strict TLS & security headers. |
 | **3. Sandbox & Isolation** | gVisor (`runsc`) + Rootless + UserNS (`hostUsers: false`) | All public HTTP pods in `dmz` execute inside a user-space kernel (`gVisor`) with read-only rootfs and all Linux capabilities dropped. |
-| **4. Pod Network & Encryption** | Cilium eBPF + WireGuard + Default-Deny `CiliumNetworkPolicy` | Transparent WireGuard encryption across all cluster nodes; default-deny egress blocks RFC1918 LAN, Proxmox, TrueNAS, UDM, Talos, and `kube-apiserver`. |
-| **5. Host & Kernel Runtime** | Talos immutable OS + Talos Host Firewall + Tetragon eBPF | Read-only immutable OS (no SSH, no shell); in-kernel eBPF syscall detection (`unshare`, `setns`, `ptrace`) and `/tmp` execution controls. |
-| **6. Admission Control** | Native K8s CEL `ValidatingAdmissionPolicy` | Blocks `:latest` tags, mounted app SA tokens, and non-gVisor pods in `dmz` at admission time. |
+| **4. Pod Network & Encryption** | Cilium eBPF (Native + WireGuard + Maglev + eBGP) + Default-Deny CNP | Transparent WireGuard encryption across all cluster nodes; default-deny egress blocks RFC1918 LAN, Proxmox, TrueNAS, UDM, Talos, and `kube-apiserver`. |
+| **5. Host & Kernel Runtime** | Talos immutable OS + Talos Host Firewall + Tetragon eBPF EDR | Read-only immutable OS (no SSH, no shell); in-kernel eBPF `Sigkill` on `/tmp` exec in `dmz`/`identity`, plus detection for `unshare`/`setns`/`ptrace`, kernel module loads (`init_module`/`finit_module`), suspicious net tools (`nc`/`nmap`/`socat`/`xmrig`), and sensitive host reads (`/etc/shadow`, `/var/lib/kubelet`, `/proc/kcore`). |
+| **6. Admission Control** | Native K8s CEL `ValidatingAdmissionPolicy` | Blocks `:latest` tags, mounted app SA tokens, non-gVisor pods in `dmz`, `hostPath` mounts, and dangerous Linux capabilities (`SYS_ADMIN`, `NET_ADMIN`, `SYS_PTRACE`, `SYS_MODULE`, `DAC_OVERRIDE`) across app namespaces. |
 | **7. Vulnerability Scanning** | Trivy Operator | Continuous CVE, misconfiguration, RBAC, and exposed-secret scanning (SBOM CRDs disabled to protect etcd). |
 | **8. Secrets Blast-Radius** | Hosted Infisical Cloud EU (5 Projects) | All 4 runtime identities have org role `no-access` and single-project `viewer`; break-glass keys live in human-only `homelab-recovery`. |
 | **9. DNS Filtering** | Blocky HA on Liferaft Pis | HaGeZi Pro + Threat-Intel C2/malware blocklists enforced on LAN & Tailnet; private `*.zefirsroyal.cloud` is NXDOMAIN publicly. |

@@ -8,20 +8,26 @@ How metrics, logs, dashboards, and alerts work across this homelab — and how t
 
 ```
 In-Cluster Monitoring (namespace: monitoring, Tier-1 piraeus-ha storage)
-├── Prometheus (15d / 15GB cap)
-│   ├── Scrapes: K8s nodes, kubelet, cAdvisor, etcd, Cilium/Hubble, Envoy,
-│   │            CNPG Postgres, Piraeus, Cert-Manager, Tetragon, CrowdSec
+├── Prometheus (15d / 15GB cap, cluster-wide ServiceMonitor/PodMonitor discovery)
+│   ├── Scrapes: K8s nodes, kubelet, cAdvisor, etcd, Cilium (BGP/eBPF), Hubble,
+│   │            Envoy Gateway & proxies, CNPG Postgres, RabbitMQ, SeaweedFS,
+│   │            Cert-Manager, Tetragon, CrowdSec (LAPI/Agent/AppSec), Trivy,
+│   │            KEDA, VolSync, Rakazo/Honcho
 │   ├── External Exporters:
 │   │   ├── unifi-poller (UniFi UDM Pro, switches, APs, clients)
-│   │   └── pve-exporter (Proxmox s1, s2, s3 hypervisor CPU/RAM/storage)
+│   │   ├── pve-exporter (Proxmox s1, s2, s3 hypervisor CPU/RAM/storage)
+│   │   ├── nut-exporter (UniFi UPS 2U battery/runtime/load/watts @ 10.0.69.67:3493)
+│   │   └── proxmox-hosts-node (s1–s3 node_exporter :9100 + TrueNAS ZFS & reboot-required)
 │   └── Liferaft Pis: node-exporter (:9100), Blocky (:4000), Gatus (:8080)
 ├── Alertmanager (2 HA replicas)
 │   ├── Watchdog alert (every 5m) ──▶ Healthchecks.io dead-man's switch
 │   ├── severity=critical          ──▶ Discord #homelab-critical
 │   └── severity=warning           ──▶ Discord #homelab-ops
 ├── VictoriaLogs (30d retention, 20Gi piraeus-ha)
+│   ├── victoria-logs-collector DaemonSet (pod logs, Tetragon events, K8s API audit)
+│   └── Native SIEM Syslog VIP 10.0.30.26:514 (UDM Pro firewall, IPS/Suricata, BGP, admin)
 ├── Grafana (https://grafana.infra.zefirsroyal.cloud)
-└── Goldilocks (VPA CPU/RAM right-sizing advisor)
+└── Goldilocks (https://goldilocks.infra.zefirsroyal.cloud)
 
 Out-of-Band Watchdog (pi-1 10.0.10.51 & pi-2 10.0.10.52 — survives K8s outage)
 └── Gatus (http://10.0.10.50:8080) ──▶ Discord alerts (only active Keepalived MASTER fires)
@@ -135,6 +141,10 @@ Defined in `clusters/homelab/infrastructure/17-monitoring/alert-rules.yaml` and 
 | `HomelabPostgresPVCCritical` / `WALArchivingFailing` | >85% full or >3 WAL failures in 15m | Discord `#homelab-critical` |
 | `HomelabDiskHighUsage` / `PostgresPVCWarning` | >85% PVC (>75% Postgres) | Discord `#homelab-ops` |
 | `HomelabCertExpiringSoon` | Cert <14 days from expiry | Discord `#homelab-ops` |
+| `HomelabTrueNASPoolDegraded` / `HighUsage` | ZFS pool unhealthy or >85% full | Discord `#homelab-critical` / `#homelab-ops` |
+| `HomelabUPSOnBattery` / `LowBattery` | UniFi UPS 2U on battery or <50% charge | Discord `#homelab-critical` |
+| `HomelabBGPPeerDown` | Cilium ↔ UDM Pro eBGP session down >2m | Discord `#homelab-critical` |
+| `HomelabProxmoxRebootRequired` | Kernel update pending on `s1`–`s3` | Discord `#homelab-ops` |
 | `HomelabPostgresBackupStale` | No CNPG backup in >36h | Discord `#homelab-ops` |
 | **Gatus (Liferaft Pis)** | 15 endpoint probes every 60s (2 failures) | Discord (independent of K8s!) |
 
@@ -147,14 +157,18 @@ Defined in `clusters/homelab/infrastructure/17-monitoring/alert-rules.yaml` and 
 
 ---
 
-## 5. Logs in VictoriaLogs
+## 5. Logs & UniFi SIEM in VictoriaLogs
 
-VictoriaLogs (`http://victorialogs-victoria-logs-single-server.monitoring.svc.cluster.local:9428`, 30-day retention) is pre-wired as a datasource in Grafana (**Explore → VictoriaLogs**).
+VictoriaLogs (`http://victorialogs-victoria-logs-single-server.monitoring.svc.cluster.local:9428`, 30-day retention) is pre-wired as a datasource in Grafana (**Explore → VictoriaLogs**) and ingests both **cluster logs** (`victoria-logs-collector` DaemonSet) and **UDM Pro SIEM syslog** (`10.0.30.26:514`, Cilium LB `externalTrafficPolicy: Local` locked strictly to `10.0.0.1/32`).
 
-> **Note**: See the [Optimization Roadmap](optimization-roadmap.md) for deploying the lightweight `victoria-logs-collector` DaemonSet so container stdout, Kubernetes API audit logs (`/var/log/audit/kube/kube-apiserver.log`), and Tetragon JSON events stream into VictoriaLogs automatically.
-
-Example **LogsQL** queries once log shipping is active:
+Example **LogsQL** queries:
 ```logsql
+# UniFi UDM Pro SIEM — Suricata IPS detections & firewall blocks (last 24h)
+remote_ip:10.0.0.1 AND (suricata OR BLOCK OR DROP)
+
+# UniFi UDM Pro SIEM — FRR BGP / daemon events
+remote_ip:10.0.0.1 AND bgpd
+
 # All errors in namespace dmz over the last hour
 kubernetes.pod_namespace:dmz AND (error OR panic OR fatal)
 
