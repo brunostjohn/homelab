@@ -42,7 +42,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: zigbee2mqtt
-          image: docker.io/koenkk/zigbee2mqtt:2.14.3
+          image: docker.io/koenkk/zigbee2mqtt:2.14.4@sha256:c8148d9f81561af71078b4d74515911748366c32ca6e8a722923b6d2e53ec76a
           ports:
             - name: http
               containerPort: 8080
