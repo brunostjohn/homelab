@@ -69,6 +69,8 @@ alertmanager:
 grafana:
   nodeSelector:
     homelab.zefirsroyal.cloud/storage-piraeus: "true"
+  deploymentStrategy:
+    type: Recreate
   admin:
     existingSecret: grafana-admin
     userKey: admin-user
