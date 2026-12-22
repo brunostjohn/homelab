@@ -223,6 +223,8 @@ spec:
     - fromEntities:
         - world
         - cluster
+        - remote-node
+        - host
       toPorts:
         - ports:
             - port: "8211"
