@@ -1,0 +1,16 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: hubble-ui-internal
+  namespace: kube-system
+spec:
+  parentRefs:
+    - name: internal-gateway
+      namespace: networking
+      sectionName: https-infra
+  hostnames:
+    - "hubble.infra.zefirsroyal.cloud"
+  rules:
+    - backendRefs:
+        - name: hubble-ui
+          port: 80

@@ -104,3 +104,39 @@ handler: runsc
 scheduling:
   nodeSelector:
     homelab.zefirsroyal.cloud/dmz-edge: "true"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: disallow-privileged-and-host-namespaces
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  validations:
+    - expression: >-
+        object.spec.containers.all(c, !has(c.securityContext) || !has(c.securityContext.privileged) || c.securityContext.privileged == false)
+      message: "Privileged containers are forbidden in application and DMZ namespaces."
+    - expression: >-
+        (!has(object.spec.hostNetwork) || object.spec.hostNetwork == false)
+        && (!has(object.spec.hostPID) || object.spec.hostPID == false)
+        && (!has(object.spec.hostIPC) || object.spec.hostIPC == false)
+      message: "hostNetwork, hostPID, and hostIPC are forbidden in application and DMZ namespaces."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: disallow-privileged-and-host-namespaces-binding
+spec:
+  policyName: disallow-privileged-and-host-namespaces
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchExpressions:
+        - key: homelab.zefirsroyal.cloud/tier
+          operator: In
+          values: ["tier1", "tier2", "dmz", "dmz-data"]

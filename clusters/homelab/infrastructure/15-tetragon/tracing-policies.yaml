@@ -70,3 +70,26 @@ spec:
                 - "/var/tmp/"
           matchActions:
             - action: Post
+---
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicyNamespaced
+metadata:
+  name: dmz-detect-sensitive-reads
+  namespace: dmz
+spec:
+  kprobes:
+    - call: "security_file_open"
+      syscall: false
+      args:
+        - index: 0
+          type: "file"
+      selectors:
+        - matchArgs:
+            - index: 0
+              operator: "Prefix"
+              values:
+                - "/etc/shadow"
+                - "/var/run/secrets/kubernetes.io/"
+                - "/proc/1/environ"
+          matchActions:
+            - action: Post

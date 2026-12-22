@@ -32,17 +32,17 @@ spec:
   resources:
     requests:
       cpu: "1"
-      memory: 4Gi
+      memory: 6Gi
     limits:
       cpu: "4"
-      memory: 4Gi
+      memory: 6Gi
   postgresql:
     shared_preload_libraries:
       - "vchord.so"
     parameters:
-      shared_buffers: "1GB"
-      effective_cache_size: "3GB"
-      work_mem: "16MB"
+      shared_buffers: "1536MB"
+      effective_cache_size: "4GB"
+      work_mem: "32MB"
       maintenance_work_mem: "256MB"
       max_connections: "300"
       random_page_cost: "1.1"

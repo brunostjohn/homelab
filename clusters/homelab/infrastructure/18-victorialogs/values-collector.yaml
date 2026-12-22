@@ -1,0 +1,20 @@
+# Lightweight VictoriaLogs log shipper DaemonSet (vlagent ~30-64 MiB/node)
+# Streams container logs (including Envoy, Tetragon, CrowdSec, apps) into VictoriaLogs.
+remoteWrite:
+  - url: http://victorialogs-victoria-logs-single-server.monitoring.svc.cluster.local:9428
+
+collector:
+  excludeFilter: "kubernetes.pod_name:=%{HOSTNAME}"
+  includePodLabels: true
+  includePodAnnotations: false
+  includeNodeLabels: false
+
+resources:
+  requests:
+    cpu: 25m
+    memory: 48Mi
+  limits:
+    memory: 192Mi
+
+tolerations:
+  - operator: Exists

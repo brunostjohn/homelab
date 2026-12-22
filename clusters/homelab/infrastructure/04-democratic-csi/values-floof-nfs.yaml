@@ -35,10 +35,16 @@ driver:
 
 controller:
   driver:
+    image:
+      registry: ghcr.io/democratic-csi/democratic-csi
+      tag: v1.9.5
     securityContext:
       allowPrivilegeEscalation: false
 node:
   driver:
+    image:
+      registry: ghcr.io/democratic-csi/democratic-csi
+      tag: v1.9.5
     extraEnv:
       - name: NODE_IP
         valueFrom:
