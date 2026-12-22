@@ -1,0 +1,256 @@
+# Infrastructure Prometheus Exporters (UniFi Poller + Proxmox PVE Exporter)
+# Credentials synced from Infisical Cloud EU (/infra/exporters)
+---
+apiVersion: secrets.infisical.com/v1alpha1
+kind: InfisicalSecret
+metadata:
+  name: exporters-secrets
+  namespace: monitoring
+spec:
+  hostAPI: https://eu.infisical.com/api
+  resyncInterval: 300
+  authentication:
+    universalAuth:
+      credentialsRef:
+        secretName: infisical-core-auth
+        secretNamespace: security
+      secretsScope:
+        projectSlug: homelab-core-zff-f
+        envSlug: prod
+        secretsPath: /infra/exporters
+  managedKubeSecretReferences:
+    - secretName: exporters-secrets
+      secretNamespace: monitoring
+      creationPolicy: Owner
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: unifi-poller
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/name: unifi-poller
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: unifi-poller
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: unifi-poller
+    spec:
+      automountServiceAccountToken: false
+      hostUsers: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: unifi-poller
+          image: ghcr.io/unpoller/unpoller:v5.9.5
+          ports:
+            - name: metrics
+              containerPort: 9130
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 192Mi
+          readinessProbe:
+            httpGet:
+              path: /
+              port: metrics
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          livenessProbe:
+            httpGet:
+              path: /
+              port: metrics
+            initialDelaySeconds: 15
+            periodSeconds: 30
+          volumeMounts:
+            - name: config
+              mountPath: /etc/unpoller/up.conf
+              subPath: UP_CONF
+              readOnly: true
+      volumes:
+        - name: config
+          secret:
+            secretName: exporters-secrets
+            items:
+              - key: UP_CONF
+                path: UP_CONF
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: unifi-poller
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/name: unifi-poller
+spec:
+  selector:
+    app.kubernetes.io/name: unifi-poller
+  ports:
+    - name: metrics
+      port: 9130
+      targetPort: metrics
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: unifi-poller
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: unifi-poller
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s
+      scrapeTimeout: 15s
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pve-exporter
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/name: pve-exporter
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: pve-exporter
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: pve-exporter
+    spec:
+      automountServiceAccountToken: false
+      hostUsers: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: pve-exporter
+          image: docker.io/prompve/prometheus-pve-exporter:3.12.0
+          ports:
+            - name: metrics
+              containerPort: 9221
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 48Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          readinessProbe:
+            httpGet:
+              path: /
+              port: metrics
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          livenessProbe:
+            httpGet:
+              path: /
+              port: metrics
+            initialDelaySeconds: 15
+            periodSeconds: 30
+          volumeMounts:
+            - name: config
+              mountPath: /etc/prometheus/pve.yml
+              subPath: PVE_YML
+              readOnly: true
+      volumes:
+        - name: config
+          secret:
+            secretName: exporters-secrets
+            items:
+              - key: PVE_YML
+                path: PVE_YML
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pve-exporter
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/name: pve-exporter
+spec:
+  selector:
+    app.kubernetes.io/name: pve-exporter
+  ports:
+    - name: metrics
+      port: 9221
+      targetPort: metrics
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: pve-exporter
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: pve-exporter
+  endpoints:
+    - port: metrics
+      path: /pve
+      interval: 30s
+      scrapeTimeout: 15s
+      params:
+        module: ["default"]
+        target: ["10.0.0.11"]
+        cluster: ["1"]
+        node: ["1"]
+      relabelings:
+        - targetLabel: instance
+          replacement: s1.pve
+    - port: metrics
+      path: /pve
+      interval: 30s
+      scrapeTimeout: 15s
+      params:
+        module: ["default"]
+        target: ["10.0.0.12"]
+        cluster: ["0"]
+        node: ["1"]
+      relabelings:
+        - targetLabel: instance
+          replacement: s2.pve
+    - port: metrics
+      path: /pve
+      interval: 30s
+      scrapeTimeout: 15s
+      params:
+        module: ["default"]
+        target: ["10.0.0.13"]
+        cluster: ["0"]
+        node: ["1"]
+      relabelings:
+        - targetLabel: instance
+          replacement: s3.pve
