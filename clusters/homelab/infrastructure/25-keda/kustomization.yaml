@@ -20,3 +20,11 @@ helmCharts:
 
 resources:
   - referencegrant.yaml
+
+patches:
+  - target:
+      kind: ServiceMonitor
+    patch: |-
+      - op: add
+        path: /metadata/namespace
+        value: keda
