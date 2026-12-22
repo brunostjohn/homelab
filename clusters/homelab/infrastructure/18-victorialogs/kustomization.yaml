@@ -9,3 +9,9 @@ helmCharts:
     releaseName: victorialogs
     namespace: monitoring
     valuesFile: values.yaml
+  - name: victoria-logs-collector
+    repo: https://victoriametrics.github.io/helm-charts/
+    version: 0.3.11
+    releaseName: victorialogs-collector
+    namespace: monitoring
+    valuesFile: values-collector.yaml

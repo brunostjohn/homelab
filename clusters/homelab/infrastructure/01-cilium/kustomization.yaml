@@ -12,3 +12,4 @@ helmCharts:
 
 resources:
   - l2-pools.yaml
+  - hubble-httproute.yaml
