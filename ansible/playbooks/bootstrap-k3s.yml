@@ -1,8 +1,0 @@
-- name: Bootstrap k3s
-  hosts: all
-  tasks:
-    - name: Run k3s install script
-      shell: "curl -sfL https://get.k3s.io | INSTALL_K3S_EXEC='server' K3S_TOKEN={{ k3s_token }} sudo sh -s - server --server https://10.0.0.2:6443 --token {{ k3s_token }}"
-      become_user: root
-      become_method: sudo
-      tags: k3s

@@ -1,9 +1,0 @@
-runtimeClassName: nvidia
-
-affinity:
-  nodeAffinity:
-    requiredDuringSchedulingIgnoredDuringExecution:
-      nodeSelectorTerms:
-        - matchExpressions:
-            - key: nvidia.com/gpu.family
-              operator: Exists

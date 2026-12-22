@@ -8,7 +8,7 @@
 
 <p align="center">
   <sub>
-    A declaratively configured, somewhat reproducible k3s cluster configured using IaC tools and some other stuff I use to keep myself sane.
+    A declaratively configured, GitOps-driven Talos Kubernetes cluster and dual-Pi HA Liferaft stack — plus some other stuff I use to keep myself sane.
   </sub>
 </p>
 
@@ -25,19 +25,22 @@
 
   <ul>
     <li>
-      <a href="https://ui.com/eu/en/cloud-gateways/large-scale">UniFi Dream Machine Pro</a> - Gateway & Firewall
+      <a href="https://ui.com/eu/en/cloud-gateways/large-scale">UniFi Dream Machine Pro</a> - Gateway, VLANs &amp; IPS Firewall
     </li>
     <li>
-      <a href="https://ui.com/eu/en/switching/enterprise">UniFi Aggregation</a> - Aggregating Switch
+      <a href="https://ui.com/eu/en/switching/enterprise">UniFi Aggregation</a> - 10G Aggregating Switch
     </li>
     <li>
-      <a href="https://ui.com/eu/en/switching/professional-max">UniFi Switch Pro Max 24 PoE</a> - Main Switch
+      <a href="https://ui.com/eu/en/switching/professional-max">UniFi Switch Pro Max 24 PoE</a> - Main Switch + UniFi UPS 2U
     </li>
     <li>
-      <a href="https://www.raspberrypi.com/products/raspberry-pi-3-model-b/">Raspberry Pi 3B</a> & <a href="https://www.raspberrypi.com/products/raspberry-pi-5/">Raspberry Pi 5</a> - Cluster nodes
+      3× Proxmox VE hosts (<code>s1</code>, <code>s2</code>, <code>s3</code>) - Talos control-plane VMs (<code>t1</code>–<code>t3</code>) &amp; TrueNAS storage VMs
     </li>
     <li>
-        <p>Big guy server</p>
+      2× <a href="https://www.raspberrypi.com/products/raspberry-pi-5/">Raspberry Pi 5</a> (PoE) - Out-of-band HA Liferaft (Blocky DNS, Keepalived VIP, Tailscale router, Gatus, UPS watchdog, Cloudflare DDNS)
+    </li>
+    <li>
+        <p>Big guy server (<code>t4</code> bare-metal GPU worker)</p>
         <img src="./docs/assets/bigguy-fastfetch.png" alt="Fastfetch screenshot" />
     </li>
   </ul>
@@ -54,62 +57,42 @@
     <b>Software</b>
   </summary>
 
-  <blockquote>This section is still mostly incomplete. TBD.</blockquote>
-
   <br />
- 
-  <p>All nodes</p>
+
+  <p>Kubernetes Cluster (<code>clusters/homelab/</code>)</p>
   <ul>
     <li>
-      <a href="https://www.docker.com/">Docker</a> - because installing software without containers in 2024 is for the exceedingly resillient, or insane.
+      <a href="https://www.talos.dev/">Talos Linux</a> - Immutable, API-driven Kubernetes OS (no SSH, host firewall, UserNS + gVisor sandboxing).
     </li>
     <li>
-      <a href="https://k3s.io/">K3S</a> - because I don't need full k8s for this and some stuff k8s does is still super useful.
+      <a href="https://argo-cd.readthedocs.io/">ArgoCD</a> &amp; <a href="https://kustomize.io/">Kustomize</a> - Full GitOps App-of-Apps reconciliation with automated Renovate PRs.
     </li>
     <li>
-      <a href="https://metallb.universe.tf/">MetalLB</a> - this is a classic and easy to use L2 load balancer for k8s clusters. Super neat piece of software. Give it a pool of IPs and it'll sort out the rest.
+      <a href="https://cilium.io/">Cilium</a> (eBPF, L2 LB, zero-trust NetworkPolicies) &amp; <a href="https://gateway.envoyproxy.io/">Envoy Gateway</a> + <a href="https://www.crowdsec.net/">CrowdSec</a> WAF/bouncer.
+    </li>
+    <li>
+      <a href="https://piraeus.io/">Piraeus / LINSTOR</a> (2-way DRBD HA SSD), <a href="https://seaweedfs.com/">SeaweedFS</a> S3, <a href="https://cloudnative-pg.io/">CloudNativePG</a>, <a href="https://litestream.io/">Litestream</a>, and <a href="https://infisical.com/">Infisical Cloud</a> secrets.
+    </li>
+    <li>
+      Observability via kube-prometheus-stack, VictoriaLogs, Tetragon, Trivy Operator, and external Gatus + Healthchecks.io heartbeats.
     </li>
   </ul>
 
   <br />
 
-  <p>Big Guy Server</p>
-
+  <p>Out-of-Band Liferaft &amp; Hosts (<code>hosts/</code>)</p>
   <ul>
     <li>
-      <a href="https://nixos.org/">NixOS</a> - because it's declarative, and I've lost enough Linux configuration files in this lifetime. Just let me have a <i>One True File™</i> and I'll be happy.
-    </li>
-    <li>
-      <a href="https://caddyserver.com">Caddy</a> - because it's a great reverse proxy for people without the time to type out elaborate configs.
-    </li>
-  </ul>
-
-  <br />
-
-  <p>Raspberry Pis</p>
-
-  <ul>
-    <li>
-      <a href="https://dietpi.com">DietPi</a> - because it's light as heck.
-    </li>
-    <li>
-      <a href="https://www.ansible.com">Ansible</a> - because I don't want to re-type commands a million times every time I need them to run everywhere.
+      Dual Raspberry Pi 5s managed via <a href="https://komo.do/">Komodo</a> running Keepalived VRRP VIP, Blocky DNS, Tailscale subnet/exit router, Gatus, Cloudflare DDNS, and NUT/UPS graceful shutdown watchdog.
     </li>
   </ul>
 
   <br />
 
   <p>Tooling</p>
-
   <ul>
     <li>
-      <a href="https://taskfile.dev/">Task</a> - because I hate re-typing things a million times.
-    </li>
-    <li>
-      <a href="https://nix.dev/manual/nix/2.18/command-ref/nix-shell">Nix Shell</a> - because re-setting up terminal environments on different machines takes too much time and is too annoying.
-    </li>
-    <li>
-      <a href="https://www.terraform.io/">Terraform</a> - because UIs take a long time if you know <i>exactly</i> what you want to do. (but Terraform still manages to take longer, I just don't need to click on anything 😂).
+      <a href="https://just.systems/">just</a> - Repo validation (<code>gitleaks</code>, <code>kustomize</code>, <code>kubeconform</code>) and Talos config rendering (<code>talos/render.sh</code>).
     </li>
   </ul>
 </details>
