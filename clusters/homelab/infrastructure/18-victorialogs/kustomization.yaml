@@ -15,3 +15,6 @@ helmCharts:
     releaseName: victorialogs-collector
     namespace: monitoring
     valuesFile: values-collector.yaml
+
+resources:
+  - syslog-service.yaml

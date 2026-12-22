@@ -20,6 +20,10 @@ prometheusOperator:
 
 prometheus:
   prometheusSpec:
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    probeSelectorNilUsesHelmValues: false
     nodeSelector:
       homelab.zefirsroyal.cloud/storage-piraeus: "true"
     retention: 15d
@@ -48,6 +52,17 @@ prometheus:
       - job_name: liferaft-pis-gatus
         static_configs:
           - targets: ["10.0.10.51:8080", "10.0.10.52:8080"]
+      - job_name: proxmox-hosts-node
+        static_configs:
+          - targets: ["10.0.0.11:9100"]
+            labels:
+              instance: s1.pve
+          - targets: ["10.0.0.12:9100"]
+            labels:
+              instance: s2.pve
+          - targets: ["10.0.0.13:9100"]
+            labels:
+              instance: s3.pve
 
 alertmanager:
   alertmanagerSpec:

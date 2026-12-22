@@ -18,4 +18,4 @@ operator:
   infraAssessmentScannerEnabled: false
   clusterComplianceEnabled: false
 serviceMonitor:
-  enabled: false
+  enabled: true

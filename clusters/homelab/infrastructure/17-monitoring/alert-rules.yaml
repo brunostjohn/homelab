@@ -26,12 +26,61 @@ spec:
           annotations:
             summary: "Identity/Vault service {{ $labels.deployment }} has 0 ready pods!"
         - alert: HomelabDiskHighUsage
-          expr: (kubelet_volume_stats_used_bytes / kubelet_volume_stats_capacity_bytes) > 0.85
+          expr: (kubelet_volume_stats_used_bytes{persistentvolumeclaim!="media-library"} / kubelet_volume_stats_capacity_bytes{persistentvolumeclaim!="media-library"}) > 0.85
           for: 15m
           labels:
             severity: warning
           annotations:
             summary: "PVC {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} is >85% full."
+        - alert: HomelabMediaPoolHighUsage
+          expr: (kubelet_volume_stats_used_bytes{persistentvolumeclaim="media-library"} / kubelet_volume_stats_capacity_bytes{persistentvolumeclaim="media-library"}) > 0.93
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Media library PVC is >93% full — prune media or expand jabberwock."
+        - alert: HomelabTrueNASPoolDegraded
+          expr: truenas_zpool_health == 0
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "TrueNAS ZFS pool {{ $labels.host }}/{{ $labels.pool }} is {{ $labels.state }}!"
+        - alert: HomelabTrueNASPoolHighUsage
+          expr: truenas_zpool_capacity_ratio > 0.92
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "TrueNAS ZFS pool {{ $labels.host }}/{{ $labels.pool }} is >92% full!"
+        - alert: HomelabProxmoxRebootRequired
+          expr: proxmox_host_reboot_required == 1
+          for: 12h
+          labels:
+            severity: warning
+          annotations:
+            summary: "Proxmox host {{ $labels.instance }} installed a new kernel via unattended-upgrades — schedule a rolling reboot."
+        - alert: HomelabUPSOnBattery
+          expr: network_ups_tools_ups_status{flag="OB"} == 1
+          for: 30s
+          labels:
+            severity: critical
+          annotations:
+            summary: "UniFi UPS 2U switched to ON BATTERY — power outage detected!"
+        - alert: HomelabUPSLowBattery
+          expr: network_ups_tools_battery_charge < 50
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "UniFi UPS 2U battery charge dropped below 50% ({{ $value }}%)!"
+        - alert: HomelabBGPPeerDown
+          expr: cilium_bgp_control_plane_session_state < 3
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Cilium BGP peering session down on {{ $labels.instance }} (peer {{ $labels.peer }})!"
         - alert: HomelabCertExpiringSoon
           expr: (certmanager_certificate_expiration_timestamp_seconds - time()) < 1209600
           for: 1h

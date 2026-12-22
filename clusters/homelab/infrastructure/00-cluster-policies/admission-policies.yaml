@@ -140,3 +140,46 @@ spec:
         - key: homelab.zefirsroyal.cloud/tier
           operator: In
           values: ["tier1", "tier2", "dmz", "dmz-data"]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: disallow-hostpath-and-dangerous-caps
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  validations:
+    - expression: >-
+        !has(object.spec.volumes) || object.spec.volumes.all(v, !has(v.hostPath))
+      message: "hostPath volumes are forbidden in application and DMZ namespaces."
+    - expression: >-
+        object.spec.containers.all(c,
+          !has(c.securityContext) || !has(c.securityContext.capabilities) || !has(c.securityContext.capabilities.add)
+          || c.securityContext.capabilities.add.all(cap, !(cap in ['SYS_ADMIN', 'NET_ADMIN', 'NET_RAW', 'SYS_PTRACE', 'SYS_MODULE', 'SYS_RAWIO', 'BPF', 'PERFMON', 'ALL']))
+        )
+      message: "Dangerous Linux capabilities (SYS_ADMIN, NET_ADMIN, NET_RAW, SYS_PTRACE, SYS_MODULE, BPF, ALL) are forbidden in app/DMZ namespaces."
+    - expression: >-
+        !has(object.spec.initContainers) || object.spec.initContainers.all(c,
+          !has(c.securityContext) || !has(c.securityContext.capabilities) || !has(c.securityContext.capabilities.add)
+          || c.securityContext.capabilities.add.all(cap, !(cap in ['SYS_ADMIN', 'NET_ADMIN', 'NET_RAW', 'SYS_PTRACE', 'SYS_MODULE', 'SYS_RAWIO', 'BPF', 'PERFMON', 'ALL']))
+        )
+      message: "Dangerous Linux capabilities are forbidden on initContainers in app/DMZ namespaces."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: disallow-hostpath-and-dangerous-caps-binding
+spec:
+  policyName: disallow-hostpath-and-dangerous-caps
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchExpressions:
+        - key: homelab.zefirsroyal.cloud/tier
+          operator: In
+          values: ["tier1", "tier2", "dmz", "dmz-data"]

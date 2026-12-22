@@ -1,0 +1,69 @@
+# Kubernetes Descheduler — auto-rebalances pods after node drains/reboots & evicts failed/taint-violating pods
+kind: Deployment
+replicas: 1
+deschedulingInterval: 15m
+
+deschedulerPolicyAPIVersion: "descheduler/v1alpha2"
+deschedulerPolicy:
+  profiles:
+    - name: HomelabBalanceAndHygiene
+      pluginConfig:
+        - name: DefaultEvictor
+          args:
+            evictFailedBarePods: true
+            evictLocalStoragePods: false
+            evictSystemCriticalPods: false
+            ignorePvcPods: true
+            nodeFit: true
+        - name: RemoveDuplicates
+        - name: RemovePodsViolatingNodeTaints
+        - name: RemovePodsViolatingNodeAffinity
+          args:
+            nodeAffinityType:
+              - requiredDuringSchedulingIgnoredDuringExecution
+        - name: RemovePodsViolatingInterPodAntiAffinity
+        - name: RemovePodsViolatingTopologySpreadConstraint
+        - name: RemoveFailedPods
+          args:
+            reasons:
+              - Evicted
+              - NodeAffinity
+              - NodeShutdown
+              - Shutdown
+              - OutOfMemory
+              - OOMKilled
+              - ContainerStatusUnknown
+            includingInitContainers: true
+            excludeOwnerKinds:
+              - Job
+            minPodLifetimeSeconds: 900
+        - name: LowNodeUtilization
+          args:
+            thresholds:
+              cpu: 25
+              memory: 30
+              pods: 25
+            targetThresholds:
+              cpu: 55
+              memory: 60
+              pods: 55
+      plugins:
+        balance:
+          enabled:
+            - RemoveDuplicates
+            - RemovePodsViolatingTopologySpreadConstraint
+            - LowNodeUtilization
+        deschedule:
+          enabled:
+            - RemovePodsViolatingNodeTaints
+            - RemovePodsViolatingNodeAffinity
+            - RemovePodsViolatingInterPodAntiAffinity
+            - RemoveFailedPods
+
+resources:
+  requests:
+    cpu: 25m
+    memory: 64Mi
+  limits:
+    cpu: 200m
+    memory: 256Mi

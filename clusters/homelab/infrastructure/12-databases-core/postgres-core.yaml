@@ -17,6 +17,8 @@ spec:
   minSyncReplicas: 1
   maxSyncReplicas: 1
   enablePDB: true
+  monitoring:
+    enablePodMonitor: true
   priorityClassName: homelab-critical
   enableSuperuserAccess: true
   superuserSecret:

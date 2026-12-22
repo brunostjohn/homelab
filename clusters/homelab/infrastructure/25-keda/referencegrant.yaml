@@ -1,0 +1,15 @@
+# Allow Envoy HTTPRoutes in ai namespace to route scale-to-zero traffic through KEDA HTTP interceptor
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: allow-ai-httproutes-to-keda-interceptor
+  namespace: keda
+spec:
+  from:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      namespace: ai
+  to:
+    - group: ""
+      kind: Service
+      name: keda-add-ons-http-interceptor-proxy

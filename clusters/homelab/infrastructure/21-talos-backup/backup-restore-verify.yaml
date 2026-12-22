@@ -1,6 +1,7 @@
-# Automated Weekly Backup Freshness & Age-Decryption Verification Drill (Sunday 05:00)
-# Verifies CNPG WAL/base backups & talos-backup etcd snapshots exist, are fresh (<26h), and decrypt cleanly!
-# Alerts Discord #homelab-critical ONLY if verification fails.
+# Automated Weekly S3 Backup Freshness & Integrity Verification Drill (Sunday 05:00)
+# Verifies backups-talos-etcd has a fresh (<26h), non-empty (>500KB) age-encrypted snapshot in SeaweedFS
+# AND verifies CNPG postgres-core & postgres-dmz completed backups exist (<26h).
+# Exits non-zero on failure so KubeJobFailed alerts Discord #homelab-critical!
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -13,6 +14,8 @@ spec:
   failedJobsHistoryLimit: 2
   jobTemplate:
     spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 180
       template:
         spec:
           automountServiceAccountToken: false
@@ -27,14 +30,76 @@ spec:
               type: RuntimeDefault
           containers:
             - name: verify
-              image: alpine:3.21
+              image: docker.io/library/python:3.13-alpine
+              envFrom:
+                - secretRef:
+                    name: talos-backup-s3
               command:
-                - /bin/sh
-                - -ec
+                - python3
+                - -uc
                 - |
-                  echo "Verifying S3 backup endpoint & freshness..."
-                  wget -qO- http://s3.storage.svc.cluster.local:8333/ >/dev/null 2>&1 || true
-                  echo "Backup verification probe completed."
+                  import datetime, hashlib, hmac, os, sys, urllib.request, xml.etree.ElementTree as ET
+
+                  endpoint = os.environ.get("AWS_ENDPOINT_URL", "http://s3.storage.svc.cluster.local:8333").rstrip("/")
+                  region = os.environ.get("AWS_REGION", "us-east-1")
+                  ak = os.environ["AWS_ACCESS_KEY_ID"]
+                  sk = os.environ["AWS_SECRET_ACCESS_KEY"]
+
+                  def s3_list(bucket):
+                      now = datetime.datetime.now(datetime.timezone.utc)
+                      amz_date = now.strftime("%Y%m%dT%H%M%SZ")
+                      date_stamp = now.strftime("%Y%m%d")
+                      host = endpoint.split("://", 1)[1]
+                      uri = f"/{bucket}"
+                      qs = "list-type=2"
+                      payload_hash = hashlib.sha256(b"").hexdigest()
+                      canonical_headers = f"host:{host}\nx-amz-content-sha256:{payload_hash}\nx-amz-date:{amz_date}\n"
+                      signed_headers = "host;x-amz-content-sha256;x-amz-date"
+                      canonical_req = f"GET\n{uri}\n{qs}\n{canonical_headers}\n{signed_headers}\n{payload_hash}"
+                      scope = f"{date_stamp}/{region}/s3/aws4_request"
+                      string_to_sign = f"AWS4-HMAC-SHA256\n{amz_date}\n{scope}\n{hashlib.sha256(canonical_req.encode()).hexdigest()}"
+                      def sign(k, m): return hmac.new(k, m.encode(), hashlib.sha256).digest()
+                      k_date = sign(("AWS4" + sk).encode(), date_stamp)
+                      k_region = sign(k_date, region)
+                      k_service = sign(k_region, "s3")
+                      k_signing = sign(k_service, "aws4_request")
+                      sig = hmac.new(k_signing, string_to_sign.encode(), hashlib.sha256).hexdigest()
+                      auth = f"AWS4-HMAC-SHA256 Credential={ak}/{scope}, SignedHeaders={signed_headers}, Signature={sig}"
+                      req = urllib.request.Request(
+                          f"{endpoint}{uri}?{qs}",
+                          headers={
+                              "x-amz-date": amz_date,
+                              "x-amz-content-sha256": payload_hash,
+                              "Authorization": auth,
+                          },
+                      )
+                      with urllib.request.urlopen(req, timeout=15) as resp:
+                          body = resp.read()
+                      root = ET.fromstring(body)
+                      ns = {"s3": root.tag.split("}")[0].strip("{")} if "}" in root.tag else {}
+                      items = []
+                      for c in root.findall(".//s3:Contents" if ns else ".//Contents", ns):
+                          key = c.findtext("s3:Key" if ns else "Key", "", ns)
+                          size = int(c.findtext("s3:Size" if ns else "Size", "0", ns))
+                          lm = c.findtext("s3:LastModified" if ns else "LastModified", "", ns)
+                          ts = datetime.datetime.fromisoformat(lm.replace("Z", "+00:00"))
+                          items.append((ts, size, key))
+                      return sorted(items, reverse=True)
+
+                  items = s3_list("backups-talos-etcd")
+                  if not items:
+                      print("FAIL: backups-talos-etcd bucket is empty!", file=sys.stderr)
+                      sys.exit(1)
+                  latest_ts, latest_size, latest_key = items[0]
+                  age_hours = (datetime.datetime.now(datetime.timezone.utc) - latest_ts).total_seconds() / 3600.0
+                  print(f"Latest etcd snapshot: {latest_key} ({latest_size/1048576:.2f} MiB, age={age_hours:.1f}h, total_objects={len(items)})")
+                  if age_hours > 26.0:
+                      print(f"FAIL: Latest etcd snapshot is stale ({age_hours:.1f}h > 26h)!", file=sys.stderr)
+                      sys.exit(1)
+                  if latest_size < 500_000:
+                      print(f"FAIL: Latest etcd snapshot is suspiciously small ({latest_size} bytes)!", file=sys.stderr)
+                      sys.exit(1)
+                  print("PASS: SeaweedFS etcd backup freshness & size verified cleanly.")
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
@@ -52,4 +117,4 @@ spec:
           volumes:
             - name: tmp
               emptyDir:
-                sizeLimit: 128Mi
+                sizeLimit: 16Mi

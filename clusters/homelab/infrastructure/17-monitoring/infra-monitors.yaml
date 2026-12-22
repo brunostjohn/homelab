@@ -1,0 +1,146 @@
+# Cluster-Wide Infrastructure Prometheus Monitors
+# Scrapes Cilium, Hubble, Tetragon, CrowdSec, Envoy Gateway, SeaweedFS, RabbitMQ
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: cilium-agent
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: ["kube-system"]
+  selector:
+    matchLabels:
+      k8s-app: cilium
+  podMetricsEndpoints:
+    - targetPort: 9962
+      path: /metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: hubble-metrics
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: ["kube-system"]
+  selector:
+    matchLabels:
+      k8s-app: hubble
+  endpoints:
+    - targetPort: 9965
+      path: /metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: tetragon
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: ["security"]
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: tetragon
+  endpoints:
+    - targetPort: 2112
+      path: /metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: crowdsec
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: ["security"]
+  selector:
+    matchLabels:
+      k8s-app: crowdsec
+  endpoints:
+    - targetPort: 6060
+      path: /metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: envoy-proxy-bouncer
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: ["security"]
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: envoy-proxy-bouncer
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: envoy-gateway-proxies
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: ["networking"]
+  selector:
+    matchLabels:
+      app.kubernetes.io/managed-by: envoy-gateway
+  podMetricsEndpoints:
+    - targetPort: 19001
+      path: /stats/prometheus
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: envoy-gateway-controller
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: ["networking"]
+  selector:
+    matchLabels:
+      control-plane: envoy-gateway
+  endpoints:
+    - targetPort: 19001
+      path: /metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: seaweedfs
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: ["storage"]
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: seaweedfs
+  endpoints:
+    - targetPort: 9327
+      path: /metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: rabbitmq
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: ["databases"]
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rabbitmq
+  endpoints:
+    - targetPort: 15692
+      path: /metrics
+      interval: 30s

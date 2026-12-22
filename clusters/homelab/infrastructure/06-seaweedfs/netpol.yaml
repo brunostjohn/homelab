@@ -1,4 +1,5 @@
-# Restrict SeaweedFS S3 (:8333) strictly to declared S3 consumers & internal-gateway
+# Restrict SeaweedFS S3 (:8333) strictly to declared S3 consumers & internal-gateway,
+# allow internal storage RPC/gRPC (:8888, :18888, :18333, :9327), and Prometheus scraping (:9327)
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -13,6 +14,26 @@ spec:
     - fromEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: storage
+      toPorts:
+        - ports:
+            - port: "8333"
+              protocol: TCP
+            - port: "8888"
+              protocol: TCP
+            - port: "18888"
+              protocol: TCP
+            - port: "18333"
+              protocol: TCP
+            - port: "9327"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: monitoring
+      toPorts:
+        - ports:
+            - port: "9327"
+              protocol: TCP
+    - fromEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: networking
         - matchLabels:
@@ -35,6 +56,8 @@ spec:
             k8s:io.kubernetes.pod.namespace: ai
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: dmz
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: volsync-system
       toPorts:
         - ports:
             - port: "8333"

@@ -1,0 +1,67 @@
+# Homelab SIEM Syslog Endpoint (10.0.30.26:514 UDP/TCP -> VictoriaLogs native RFC5424/RFC3164 receiver)
+# Restricted strictly to UDM Pro (10.0.0.1/32) via CiliumNetworkPolicy!
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: victorialogs-syslog-udp
+  namespace: monitoring
+  annotations:
+    lbipam.cilium.io/ips: "10.0.30.26"
+    lbipam.cilium.io/sharing-key: "victorialogs-syslog"
+spec:
+  type: LoadBalancer
+  selector:
+    app.kubernetes.io/instance: victorialogs
+    app.kubernetes.io/name: victoria-logs-single
+  ports:
+    - name: syslog-udp
+      port: 514
+      targetPort: 5140
+      protocol: UDP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: victorialogs-syslog-tcp
+  namespace: monitoring
+  annotations:
+    lbipam.cilium.io/ips: "10.0.30.26"
+    lbipam.cilium.io/sharing-key: "victorialogs-syslog"
+spec:
+  type: LoadBalancer
+  selector:
+    app.kubernetes.io/instance: victorialogs
+    app.kubernetes.io/name: victoria-logs-single
+  ports:
+    - name: syslog-tcp
+      port: 514
+      targetPort: 5140
+      protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: victorialogs-syslog-ingress
+  namespace: monitoring
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/instance: victorialogs
+      app.kubernetes.io/name: victoria-logs-single
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: monitoring
+      toPorts:
+        - ports:
+            - port: "9428"
+              protocol: TCP
+    - fromCIDR:
+        - 10.0.0.1/32
+      toPorts:
+        - ports:
+            - port: "5140"
+              protocol: UDP
+            - port: "5140"
+              protocol: TCP

@@ -23,3 +23,13 @@ parameters:
 mountOptions:
   - discard
   - noatime
+---
+# Instant copy-on-write LVM-thin CSI snapshots for VolSync Tier-1 backups
+apiVersion: snapshot.storage.k8s.io/v1
+kind: VolumeSnapshotClass
+metadata:
+  name: piraeus-ha-snap
+  annotations:
+    snapshot.storage.kubernetes.io/is-default-class: "true"
+driver: linstor.csi.linbit.com
+deletionPolicy: Delete

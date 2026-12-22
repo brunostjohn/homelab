@@ -93,3 +93,60 @@ spec:
                 - "/proc/1/environ"
           matchActions:
             - action: Post
+---
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: detect-kernel-module-load
+spec:
+  kprobes:
+    - call: "sys_init_module"
+      syscall: true
+    - call: "sys_finit_module"
+      syscall: true
+---
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: detect-suspicious-net-tools
+spec:
+  kprobes:
+    - call: "security_bprm_check"
+      syscall: false
+      args:
+        - index: 0
+          type: "linux_binprm"
+      selectors:
+        - matchArgs:
+            - index: 0
+              operator: "Postfix"
+              values:
+                - "/nc"
+                - "/ncat"
+                - "/socat"
+                - "/nmap"
+                - "/xmrig"
+          matchActions:
+            - action: Post
+---
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: detect-sensitive-host-reads
+spec:
+  kprobes:
+    - call: "security_file_open"
+      syscall: false
+      args:
+        - index: 0
+          type: "file"
+      selectors:
+        - matchArgs:
+            - index: 0
+              operator: "Prefix"
+              values:
+                - "/etc/shadow"
+                - "/etc/gshadow"
+                - "/proc/kcore"
+          matchActions:
+            - action: Post
