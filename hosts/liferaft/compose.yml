@@ -71,5 +71,30 @@ services:
         max-size: "5m"
         max-file: "2"
 
+  cloudflare-ddns:
+    image: docker.io/favonia/cloudflare-ddns:1.18.0
+    container_name: liferaft-cloudflare-ddns
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    env_file:
+      - /etc/liferaft/secrets.env
+    environment:
+      # Public DMZ / game-server A records only (private *.zefirsroyal.cloud stays split-horizon NXDOMAIN publicly).
+      # Append ",iam.mattmaxx.ing,slightlysus.link" once CLOUDFLARE_API_TOKEN includes those zones.
+      DOMAINS: "mc.zefirsroyal.cloud,cubes.zefirsroyal.cloud,palworld.zefirsroyal.cloud"
+      PROXIED: "false"
+      IP6_PROVIDER: "none"
+      TZ: Europe/Dublin
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+
 volumes:
   gatus-data:
