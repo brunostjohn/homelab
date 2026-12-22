@@ -190,6 +190,8 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
+      nodeSelector:
+        homelab.zefirsroyal.cloud/storage-piraeus: "true"
       containers:
         - name: paperless
           image: ghcr.io/paperless-ngx/paperless-ngx:3.4.2

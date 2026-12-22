@@ -90,6 +90,8 @@ spec:
       securityContext:
         seccompProfile:
           type: RuntimeDefault
+      nodeSelector:
+        homelab.zefirsroyal.cloud/storage-piraeus: "true"
       containers:
         - name: romm
           image: docker.io/rommapp/romm:5.4.1

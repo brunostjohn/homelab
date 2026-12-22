@@ -37,6 +37,8 @@ spec:
       securityContext:
         seccompProfile:
           type: RuntimeDefault
+      nodeSelector:
+        homelab.zefirsroyal.cloud/storage-piraeus: "true"
       containers:
         - name: requestrr
           image: docker.io/thomst08/requestrr:v2.1.10

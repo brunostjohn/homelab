@@ -38,6 +38,8 @@ spec:
       securityContext:
         seccompProfile:
           type: RuntimeDefault
+      nodeSelector:
+        homelab.zefirsroyal.cloud/storage-piraeus: "true"
       containers:
         - name: esphome
           image: ghcr.io/esphome/esphome:2026.10.2

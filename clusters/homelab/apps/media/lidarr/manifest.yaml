@@ -42,6 +42,8 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
+      nodeSelector:
+        homelab.zefirsroyal.cloud/storage-piraeus: "true"
       containers:
         - name: lidarr
           image: ghcr.io/home-operations/lidarr:3.1.2.4902

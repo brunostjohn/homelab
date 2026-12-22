@@ -20,6 +20,8 @@ prometheusOperator:
 
 prometheus:
   prometheusSpec:
+    nodeSelector:
+      homelab.zefirsroyal.cloud/storage-piraeus: "true"
     retention: 15d
     retentionSize: "15GB"
     storageSpec:
@@ -49,6 +51,8 @@ prometheus:
 
 alertmanager:
   alertmanagerSpec:
+    nodeSelector:
+      homelab.zefirsroyal.cloud/storage-piraeus: "true"
     replicas: 2
     storage:
       volumeClaimTemplate:
@@ -63,6 +67,8 @@ alertmanager:
         homelab.zefirsroyal.cloud/alertmanager: "true"
 
 grafana:
+  nodeSelector:
+    homelab.zefirsroyal.cloud/storage-piraeus: "true"
   admin:
     existingSecret: grafana-admin
     userKey: admin-user

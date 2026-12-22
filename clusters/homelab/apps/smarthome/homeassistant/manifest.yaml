@@ -217,6 +217,8 @@ spec:
               mountPath: /secrets-template.yaml
               subPath: secrets-template.yaml
               readOnly: true
+      nodeSelector:
+        homelab.zefirsroyal.cloud/storage-piraeus: "true"
       containers:
         - name: homeassistant
           image: ghcr.io/home-assistant/home-assistant:2026.11.2

@@ -42,6 +42,8 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
+      nodeSelector:
+        homelab.zefirsroyal.cloud/storage-piraeus: "true"
       containers:
         - name: sonarr
           image: ghcr.io/home-operations/sonarr:4.0.20.3012
