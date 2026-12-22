@@ -133,6 +133,7 @@ metadata:
     io.cilium/lb-ipam-ips: "10.50.0.20"
 spec:
   type: LoadBalancer
+  externalTrafficPolicy: Local
   selector:
     app.kubernetes.io/name: infrared
   ports:
