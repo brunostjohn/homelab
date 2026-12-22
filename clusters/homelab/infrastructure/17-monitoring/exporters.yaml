@@ -183,6 +183,8 @@ spec:
               mountPath: /etc/prometheus/pve.yml
               subPath: PVE_YML
               readOnly: true
+            - name: tmp
+              mountPath: /tmp
       volumes:
         - name: config
           secret:
@@ -190,6 +192,9 @@ spec:
             items:
               - key: PVE_YML
                 path: PVE_YML
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi
 ---
 apiVersion: v1
 kind: Service
