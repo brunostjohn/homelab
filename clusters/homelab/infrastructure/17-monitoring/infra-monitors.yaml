@@ -45,7 +45,7 @@ spec:
     matchLabels:
       app.kubernetes.io/name: tetragon
   endpoints:
-    - targetPort: 2112
+    - port: metrics
       path: /metrics
       interval: 30s
 ---
@@ -58,26 +58,15 @@ spec:
   namespaceSelector:
     matchNames: ["security"]
   selector:
-    matchLabels:
-      k8s-app: crowdsec
+    matchExpressions:
+      - key: app
+        operator: In
+        values:
+          - crowdsec-service
+          - crowdsec-agent-service
+          - crowdsec-appsec-service
   endpoints:
-    - targetPort: 6060
-      path: /metrics
-      interval: 30s
----
-apiVersion: monitoring.coreos.com/v1
-kind: ServiceMonitor
-metadata:
-  name: envoy-proxy-bouncer
-  namespace: monitoring
-spec:
-  namespaceSelector:
-    matchNames: ["security"]
-  selector:
-    matchLabels:
-      app.kubernetes.io/name: envoy-proxy-bouncer
-  endpoints:
-    - port: http
+    - port: metrics
       path: /metrics
       interval: 30s
 ---
@@ -126,21 +115,5 @@ spec:
       app.kubernetes.io/name: seaweedfs
   endpoints:
     - targetPort: 9327
-      path: /metrics
-      interval: 30s
----
-apiVersion: monitoring.coreos.com/v1
-kind: ServiceMonitor
-metadata:
-  name: rabbitmq
-  namespace: monitoring
-spec:
-  namespaceSelector:
-    matchNames: ["databases"]
-  selector:
-    matchLabels:
-      app.kubernetes.io/name: rabbitmq
-  endpoints:
-    - targetPort: 15692
       path: /metrics
       interval: 30s

@@ -54,6 +54,8 @@ spec:
               protocol: TCP
             - port: "15672"
               protocol: TCP
+            - port: "15692"
+              protocol: TCP
             - port: "9187"
               protocol: TCP
             - port: "9419"

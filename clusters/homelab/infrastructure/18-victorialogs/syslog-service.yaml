@@ -52,6 +52,13 @@ spec:
       app.kubernetes.io/instance: victorialogs
       app.kubernetes.io/name: victoria-logs-single
   ingress:
+    - fromEntities:
+        - host
+        - remote-node
+      toPorts:
+        - ports:
+            - port: "9428"
+              protocol: TCP
     - fromEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: monitoring
