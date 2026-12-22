@@ -3,7 +3,7 @@ name: Build Rakazo Embeddings
 on: # yamllint disable-line rule:truthy
   push:
     paths:
-      - k8s/rakazo/embeddings/Dockerfile
+      - images/rakazo-embeddings/Dockerfile
       - .github/workflows/rebuild-rakazo-embeddings.yml
     branches: [main]
   workflow_dispatch:
@@ -24,7 +24,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/build-push-action@v7.4.0
         with:
-          context: k8s/rakazo/embeddings
+          context: images/rakazo-embeddings
           platforms: linux/amd64
           push: true
           tags: ghcr.io/brunostjohn/rakazo-embeddings:tei-1.9.4-bge-m3-5617a9f
