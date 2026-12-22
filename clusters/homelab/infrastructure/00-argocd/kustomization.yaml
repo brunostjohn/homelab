@@ -5,7 +5,7 @@ namespace: gitops
 helmCharts:
   - name: argo-cd
     repo: https://argoproj.github.io/argo-helm
-    version: 10.20.12
+    version: 10.20.13
     releaseName: argocd
     namespace: gitops
     valuesFile: values.yaml
