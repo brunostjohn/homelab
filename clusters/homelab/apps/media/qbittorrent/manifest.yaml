@@ -19,7 +19,6 @@ data:
           region: us-east-1
           force-path-style: true
           sync-interval: 30s
-          retention: 168h
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim

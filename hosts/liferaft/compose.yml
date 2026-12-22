@@ -3,7 +3,7 @@
 # Secrets rendered atomically to /etc/liferaft/secrets.env by Infisical Agent (homelab-liferaft).
 services:
   blocky:
-    image: ghcr.io/0xerr0r/blocky:v0.25.2
+    image: ghcr.io/0xerr0r/blocky:v0.38.0
     container_name: liferaft-blocky
     restart: unless-stopped
     network_mode: host
@@ -25,7 +25,7 @@ services:
         max-file: "2"
 
   gatus:
-    image: ghcr.io/twin/gatus:v5.17.0
+    image: ghcr.io/twin/gatus:v5.38.0
     container_name: liferaft-gatus
     restart: unless-stopped
     network_mode: host
@@ -49,7 +49,7 @@ services:
         max-file: "2"
 
   node-exporter:
-    image: quay.io/prometheus/node-exporter:v1.9.1
+    image: quay.io/prometheus/node-exporter:v1.13.1
     container_name: liferaft-node-exporter
     restart: unless-stopped
     network_mode: host

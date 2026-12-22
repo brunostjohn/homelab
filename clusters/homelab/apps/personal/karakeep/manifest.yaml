@@ -41,7 +41,6 @@ data:
           region: us-east-1
           force-path-style: true
           sync-interval: 15s
-          retention: 168h
       - path: /data/queue.db
         replica:
           type: s3
@@ -51,7 +50,6 @@ data:
           region: us-east-1
           force-path-style: true
           sync-interval: 30s
-          retention: 168h
 ---
 apiVersion: secrets.infisical.com/v1alpha1
 kind: InfisicalSecret
