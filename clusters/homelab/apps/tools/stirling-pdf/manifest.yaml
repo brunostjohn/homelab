@@ -90,7 +90,11 @@ spec:
             - name: SECURITY_OAUTH2_AUTOCREATEUSER
               value: "true"
             - name: SECURITY_OAUTH2_PROVIDER
-              value: "Zefir's Cloud"
+              value: "oidc"
+            - name: SECURITY_OAUTH2_REDIRECTBASEURL
+              value: "https://pdftools.zefirsroyal.cloud"
+            - name: SYSTEM_BACKENDURL
+              value: "https://pdftools.zefirsroyal.cloud"
             - name: UI_APPNAME
               value: "Zefir's PDFs"
           envFrom:

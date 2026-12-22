@@ -78,6 +78,8 @@ spec:
               value: Europe/Dublin
             - name: PORT
               value: "8080"
+            - name: ROUTER_BASE_PATH
+              value: ""
           readinessProbe:
             httpGet: {path: /healthcheck, port: 8080}
             periodSeconds: 15
