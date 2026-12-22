@@ -54,6 +54,9 @@ spec:
         app.kubernetes.io/name: manyfold
     spec:
       automountServiceAccountToken: false
+      hostAliases:
+        - ip: "10.96.254.43"
+          hostnames: ["auth.zefirsroyal.cloud"]
       securityContext:
         runAsNonRoot: true
         runAsUser: 568
@@ -87,6 +90,26 @@ spec:
               value: "3214"
             - name: RAILS_LOG_TO_STDOUT
               value: "true"
+            - name: PUBLIC_HOSTNAME
+              value: "manyfold.zefirsroyal.cloud"
+            - name: HTTPS_ONLY
+              value: "true"
+            - name: MULTIUSER
+              value: "enabled"
+            - name: OIDC_NAME
+              value: "Authentik"
+            - name: OIDC_ISSUER
+              value: "https://auth.zefirsroyal.cloud/application/o/manyfold/"
+            - name: OIDC_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: manyfold-secrets
+                  key: OIDC_CLIENT_ID
+            - name: OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: manyfold-secrets
+                  key: OIDC_CLIENT_SECRET
             - name: HOME
               value: "/tmp"
             - name: TMPDIR
@@ -208,4 +231,13 @@ spec:
             - port: "5432"
               protocol: TCP
             - port: "6379"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: networking
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+            - port: "10443"
               protocol: TCP

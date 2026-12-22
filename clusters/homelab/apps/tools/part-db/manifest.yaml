@@ -55,6 +55,9 @@ spec:
     spec:
       hostUsers: false
       automountServiceAccountToken: false
+      hostAliases:
+        - ip: "10.96.254.43"
+          hostnames: ["auth.zefirsroyal.cloud"]
       securityContext:
         runAsNonRoot: true
         runAsUser: 33
@@ -229,4 +232,13 @@ spec:
       toPorts:
         - ports:
             - port: "9000"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: networking
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+            - port: "10443"
               protocol: TCP

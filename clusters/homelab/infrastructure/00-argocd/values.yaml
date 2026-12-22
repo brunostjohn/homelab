@@ -6,10 +6,24 @@ configs:
   params:
     server.insecure: true
   cm:
+    url: https://argocd.infra.zefirsroyal.cloud
     kustomize.buildOptions: "--enable-helm --load-restrictor LoadRestrictionsNone"
     admin.enabled: "true"
     exec.enabled: "false"
     statusbadge.enabled: "true"
+    oidc.config: |
+      name: Authentik
+      issuer: https://auth.zefirsroyal.cloud/application/o/argocd/
+      clientID: P0i2VJ4WIdaFgNnMPkQ6tlmqCBxC0ODXYUkwKOWG
+      clientSecret: $argocd-oidc:clientSecret
+      requestedScopes: ["openid", "profile", "email", "groups"]
+  rbac:
+    policy.default: ""
+    scopes: "[groups]"
+    policy.csv: |
+      g, authentik Admins, role:admin
+      g, Server Management Admin Users, role:admin
+      g, Server Management Viewer Users, role:readonly
 
 controller:
   replicas: 1
@@ -31,6 +45,9 @@ repoServer:
 
 server:
   replicas: 2
+  hostAliases:
+    - ip: "10.96.254.43"
+      hostnames: ["auth.zefirsroyal.cloud"]
   resources:
     requests:
       cpu: 50m

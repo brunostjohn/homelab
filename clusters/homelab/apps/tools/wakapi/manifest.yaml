@@ -46,6 +46,9 @@ spec:
     spec:
       hostUsers: false
       automountServiceAccountToken: false
+      hostAliases:
+        - ip: "10.96.254.43"
+          hostnames: ["auth.zefirsroyal.cloud"]
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
@@ -85,12 +88,30 @@ spec:
               value: "0.0.0.0"
             - name: WAKAPI_PORT
               value: "3000"
+            - name: WAKAPI_PUBLIC_URL
+              value: "https://wakapi.zefirsroyal.cloud"
             - name: WAKAPI_TRUSTED_HEADER_AUTH
-              value: "true"
-            - name: WAKAPI_TRUSTED_HEADER_AUTH_KEY
-              value: "X-Authentik-username"
+              value: "false"
             - name: WAKAPI_TRUST_REVERSE_PROXY_IPS
               value: "10.244.0.0/16,10.96.0.0/16"
+            - name: WAKAPI_OIDC_ALLOW_SIGNUP
+              value: "true"
+            - name: WAKAPI_OIDC_PROVIDERS_0_NAME
+              value: "authentik"
+            - name: WAKAPI_OIDC_PROVIDERS_0_DISPLAY_NAME
+              value: "Authentik"
+            - name: WAKAPI_OIDC_PROVIDERS_0_ENDPOINT
+              value: "https://auth.zefirsroyal.cloud/application/o/wakapi/"
+            - name: WAKAPI_OIDC_PROVIDERS_0_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: wakapi-secrets
+                  key: WAKAPI_OIDC_CLIENT_ID
+            - name: WAKAPI_OIDC_PROVIDERS_0_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: wakapi-secrets
+                  key: WAKAPI_OIDC_CLIENT_SECRET
             - name: WAKAPI_MAIL_ENABLED
               value: "true"
             - name: WAKAPI_MAIL_PROVIDER
@@ -192,6 +213,15 @@ spec:
       toPorts:
         - ports:
             - port: "5432"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: networking
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+            - port: "10443"
               protocol: TCP
     - toEntities:
         - world
