@@ -1,5 +1,5 @@
 # Cilium eBGP Control Plane + ECMP Peering with UniFi UDM Pro (FRR)
-# - UDM Pro ASN 64512 <-> Talos/Cilium ASN 64513
+# - UDM Pro ASN 65510 <-> Talos/Cilium ASN 64513
 # - 4-way ECMP across t1..t4 for internal LAN LoadBalancer VIPs (10.0.30.10-199/32)
 # - 3-way ECMP across t1..t3 on VLAN 50 (net0.50) for DMZ VIPs (10.50.0.10-50/32)
 # - Fast failover (keepalive 3s / hold 9s) + Graceful Restart (120s) for zero-drop upgrades
@@ -93,12 +93,12 @@ spec:
       localASN: 64513
       peers:
         - name: udm-pro-vlan2
-          peerASN: 64512
+          peerASN: 65510
           peerAddress: 10.0.0.1
           peerConfigRef:
             name: udm-pro-internal
         - name: udm-pro-vlan50
-          peerASN: 64512
+          peerASN: 65510
           peerAddress: 10.50.0.1
           peerConfigRef:
             name: udm-pro-dmz
@@ -118,7 +118,7 @@ spec:
       localASN: 64513
       peers:
         - name: udm-pro-vlan2
-          peerASN: 64512
+          peerASN: 65510
           peerAddress: 10.0.0.1
           peerConfigRef:
             name: udm-pro-internal

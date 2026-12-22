@@ -84,6 +84,7 @@ kind: NetworkRuleConfig
 name: allow-cluster-internal-tcp
 portSelector:
   ports:
+    - 2112
     - 2379-2381
     - 3366-3367
     - 4240
@@ -91,7 +92,7 @@ portSelector:
     - 5001
     - 6443
     - 7000-7999
-    - 9962-9964
+    - 9962-9965
     - 10250
     - 10257
     - 10259
