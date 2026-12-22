@@ -1,5 +1,7 @@
 # Lightweight 30-day log store (~150 MiB RAM) for K8s API audit logs, Tetragon, CrowdSec, and pods
 server:
+  nodeSelector:
+    homelab.zefirsroyal.cloud/storage-piraeus: "true"
   retentionPeriod: 30d
   persistentVolume:
     enabled: true

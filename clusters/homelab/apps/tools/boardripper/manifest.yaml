@@ -97,6 +97,8 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /data
+      nodeSelector:
+        homelab.zefirsroyal.cloud/storage-piraeus: "true"
       containers:
         - name: boardripper
           image: ghcr.io/alexeyinwerp/boardripper:v0.53.0@sha256:929a66d60e43ea89c8cb169c14d6d45c7d11fd88772fb2cf7ed908a65abb88b9
@@ -187,6 +189,8 @@ spec:
             fsGroupChangePolicy: OnRootMismatch
             seccompProfile:
               type: RuntimeDefault
+          nodeSelector:
+            homelab.zefirsroyal.cloud/storage-piraeus: "true"
           containers:
             - name: sync
               image: docker.io/library/python:3.15-alpine@sha256:0f9552bb28711333da16915ec146f5e6bb44a7fdac9ced15dc17c2e0206346dd

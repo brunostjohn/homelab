@@ -64,6 +64,8 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
+      nodeSelector:
+        homelab.zefirsroyal.cloud/storage-piraeus: "true"
       containers:
         - name: stirling-pdf
           image: docker.io/stirlingtools/stirling-pdf:3.3.0

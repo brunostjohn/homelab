@@ -3,6 +3,8 @@ container_runtime: containerd
 
 lapi:
   replicas: 1
+  nodeSelector:
+    homelab.zefirsroyal.cloud/storage-piraeus: "true"
   strategy:
     type: Recreate
   env:

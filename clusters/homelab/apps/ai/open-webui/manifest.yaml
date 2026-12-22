@@ -62,6 +62,8 @@ spec:
       securityContext:
         seccompProfile:
           type: RuntimeDefault
+      nodeSelector:
+        homelab.zefirsroyal.cloud/storage-piraeus: "true"
       containers:
         - name: open-webui
           image: ghcr.io/open-webui/open-webui:v0.14.3
