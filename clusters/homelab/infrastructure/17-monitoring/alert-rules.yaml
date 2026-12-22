@@ -61,19 +61,19 @@ spec:
           annotations:
             summary: "Proxmox host {{ $labels.instance }} installed a new kernel via unattended-upgrades — schedule a rolling reboot."
         - alert: HomelabUPSOnBattery
-          expr: network_ups_tools_ups_status{flag="OB"} == 1
+          expr: nut_status{status="OB"} == 1
           for: 30s
           labels:
             severity: critical
           annotations:
             summary: "UniFi UPS 2U switched to ON BATTERY — power outage detected!"
         - alert: HomelabUPSLowBattery
-          expr: network_ups_tools_battery_charge < 50
+          expr: nut_battery_charge < 0.5
           for: 1m
           labels:
             severity: critical
           annotations:
-            summary: "UniFi UPS 2U battery charge dropped below 50% ({{ $value }}%)!"
+            summary: "UniFi UPS 2U battery charge dropped below 50%!"
         - alert: HomelabBGPPeerDown
           expr: cilium_bgp_control_plane_session_state < 3
           for: 2m

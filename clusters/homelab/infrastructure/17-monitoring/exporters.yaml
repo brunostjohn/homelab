@@ -288,14 +288,17 @@ spec:
           type: RuntimeDefault
       containers:
         - name: nut-exporter
-          image: docker.io/druggeri/nut_exporter:3.3.0
-          args:
-            - --nut.server=10.0.69.67
-            - --nut.serverport=3493
-            - --nut.vars_enable=battery.charge,battery.runtime,battery.voltage,input.voltage,ups.load,ups.status,ups.realpower
+          image: docker.io/hon95/prometheus-nut-exporter:1.2.1
+          env:
+            - name: HTTP_PORT
+              value: "9995"
+            - name: HTTP_PATH
+              value: /nut
+            - name: RUST_LOG
+              value: info
           ports:
             - name: metrics
-              containerPort: 9199
+              containerPort: 9995
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -309,14 +312,12 @@ spec:
               cpu: 100m
               memory: 64Mi
           readinessProbe:
-            httpGet:
-              path: /metrics
+            tcpSocket:
               port: metrics
             initialDelaySeconds: 5
             periodSeconds: 15
           livenessProbe:
-            httpGet:
-              path: /metrics
+            tcpSocket:
               port: metrics
             initialDelaySeconds: 15
             periodSeconds: 30
@@ -333,7 +334,7 @@ spec:
     app.kubernetes.io/name: nut-exporter
   ports:
     - name: metrics
-      port: 9199
+      port: 9995
       targetPort: metrics
 ---
 apiVersion: monitoring.coreos.com/v1
@@ -349,8 +350,8 @@ spec:
       app.kubernetes.io/name: nut-exporter
   endpoints:
     - port: metrics
-      path: /ups_metrics
+      path: /nut
       params:
-        ups: ["ups"]
+        target: ["10.0.69.67:3493"]
       interval: 30s
       scrapeTimeout: 10s
