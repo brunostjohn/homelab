@@ -59,6 +59,7 @@ customDNS:
     slightlysus.link: 10.50.0.10
     mc.zefirsroyal.cloud: 10.50.0.20
     cubes.zefirsroyal.cloud: 10.50.0.20
+    palworld.zefirsroyal.cloud: 10.50.0.21
     # Wildcard private homelab apps -> Envoy internal-gateway
     zefirsroyal.cloud: 10.0.30.10
 

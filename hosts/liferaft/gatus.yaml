@@ -67,6 +67,9 @@ endpoints:
     group: DMZ
     url: "https://iam.mattmaxx.ing/api/healthcheck"
     interval: 60s
+    alerts:
+      - type: discord
+        enabled: false # Re-enable once Cloudflare API token includes mattmaxx.ing zone
     conditions:
       - "[STATUS] == 200"
       - "[CERTIFICATE_EXPIRATION] > 336h"
@@ -75,6 +78,9 @@ endpoints:
     group: DMZ
     url: "https://slightlysus.link"
     interval: 60s
+    alerts:
+      - type: discord
+        enabled: false # Re-enable once Cloudflare API token includes slightlysus.link zone
     conditions:
       - "[STATUS] < 400"
       - "[CERTIFICATE_EXPIRATION] > 336h"
@@ -135,5 +141,8 @@ endpoints:
     group: Liferaft
     url: "tcp://${LIFERAFT_PEER_IP}:53"
     interval: 60s
+    alerts:
+      - type: discord
+        enabled: false # Re-enable once pi-2 (10.0.10.52) is migrated to Liferaft
     conditions:
       - "[CONNECTED] == true"
