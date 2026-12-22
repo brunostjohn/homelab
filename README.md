@@ -89,10 +89,13 @@
 
   <br />
 
-  <p>Tooling</p>
+  <p>Tooling &amp; Docs</p>
   <ul>
     <li>
       <a href="https://just.systems/">just</a> - Repo validation (<code>gitleaks</code>, <code>kustomize</code>, <code>kubeconform</code>) and Talos config rendering (<code>talos/render.sh</code>).
+    </li>
+    <li>
+      Human docs: <a href="./docs/admin-guide.md">Admin Guide</a> · <a href="./docs/observability-grafana.md">Grafana &amp; Observability</a> · <a href="./docs/security-operations.md">Security Operations</a> · <a href="./docs/optimization-roadmap.md">Optimization Roadmap</a>
     </li>
   </ul>
 </details>
