@@ -11,11 +11,12 @@
    - Rootless containers (`runAsNonRoot: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: ["ALL"]`, `readOnlyRootFilesystem: true`, `seccompProfile: RuntimeDefault`, `automountServiceAccountToken: false`).
    - User Namespaces (`hostUsers: false`) on all stateless, `piraeus-ha`, and `local-path` pods; `runtimeClassName: gvisor` on all `dmz` HTTP pods.
    - Native K8s CEL `ValidatingAdmissionPolicy` rejects `:latest` tags, mounted app SA tokens, and non-gVisor pods in `dmz`.
-4. **4-Project Infisical Blast-Radius Split (`eu.infisical.com`, env `prod`)**:
+4. **5-Project Infisical Blast-Radius Split (`eu.infisical.com`, env `prod`, org role `no-access` on all runtime identities)**:
    - `homelab-core` (`k8s-core-operator` Viewer): internal infra & apps
    - `homelab-dmz` (`k8s-dmz-operator` Viewer): `dmz`, `databases-dmz`, `game-servers` ONLY
    - `homelab-liferaft` (`liferaft-agent` Viewer): `pi-1` & `pi-2` ONLY
    - `homelab-claw` (`claw-agent` Viewer): `claw` VM ONLY
+   - `homelab-recovery` (**human-only, zero machine identities**): break-glass Talos PKI, `talosconfig`, Age key, ArgoCD admin
 
 ## 2. Network & IP Map (MTU 1500 Everywhere)
 | Block | Role | Assignments |
@@ -44,7 +45,11 @@
 - `just talos-apply <node>` — Apply Talos config safely to a single node
 - `just dr-test` — Trigger the automated PG 18 + etcd restore-verification CronJob on demand
 
-## 5. Runbooks
+## 5. Documentation & Runbooks
+- Day-2 administration hub: [docs/admin-guide.md](docs/admin-guide.md)
+- Grafana, Prometheus, Alertmanager & VictoriaLogs: [docs/observability-grafana.md](docs/observability-grafana.md)
+- Security operations (CrowdSec, Tetragon, Trivy): [docs/security-operations.md](docs/security-operations.md)
+- Network & cluster optimization roadmap: [docs/optimization-roadmap.md](docs/optimization-roadmap.md)
 - Adding a new app: [docs/runbooks/add-app.md](docs/runbooks/add-app.md)
 - Swapping `s1`'s NVMe zero-downtime: [docs/runbooks/s1-nvme-swap.md](docs/runbooks/s1-nvme-swap.md)
 - Upgrading Talos & Kubernetes: [docs/runbooks/talos-upgrade.md](docs/runbooks/talos-upgrade.md)
