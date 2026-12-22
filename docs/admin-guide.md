@@ -19,6 +19,8 @@ All internal services are reachable **only on LAN (`Trusted` VLAN 5) or over Tai
 | **GitOps (K8s)** | Argo CD | `https://argocd.infra.zefirsroyal.cloud` | Infisical EU `homelab-recovery` (`ARGOCD_ADMIN_PASSWORD`) |
 | **GitOps (Docker)** | Komodo | `https://komodo.infra.zefirsroyal.cloud` | Infisical EU `homelab-core:/gitops/komodo` |
 | **Observability** | Grafana | `https://grafana.infra.zefirsroyal.cloud` | Infisical EU `homelab-core:/monitoring/grafana` |
+| **Network Map** | Cilium Hubble UI | `https://hubble.infra.zefirsroyal.cloud` | Internal LAN/Tailscale only |
+| **Resource Sizing** | Goldilocks VPA UI | `https://goldilocks.infra.zefirsroyal.cloud` | Internal LAN/Tailscale only |
 | **Out-of-Band Status** | Gatus (Liferaft VIP) | `http://10.0.10.50:8080` (`pi-1` `.51` / `pi-2` `.52`) | Read-only status dashboard (no login) |
 | **Identity / SSO** | Authentik | `https://auth.zefirsroyal.cloud` | Infisical EU `homelab-core:/identity/authentik` |
 | **Password Vault** | Vaultwarden | `https://passwords.zefirsroyal.cloud` | Personal master password |
@@ -67,9 +69,20 @@ kubectl -n storage exec deploy/linstor-controller -- linstor resource list | gre
 kubectl -n databases get cluster postgres-core
 kubectl -n databases-dmz get cluster postgres-dmz
 
-# 7. Out-of-Band Liferaft Gatus (pi-1 & pi-2)
+# 7. Cilium eBGP + ECMP Peering (ASN 64513 <-> UDM Pro ASN 65510)
+kubectl -n kube-system exec ds/cilium -c cilium-agent -- cilium-dbg bgp peers
+kubectl -n kube-system exec ds/cilium -c cilium-agent -- cilium-dbg bgp routes advertised ipv4 unicast
+
+# 8. Out-of-Band Liferaft Gatus (pi-1 & pi-2)
 curl -fsS http://10.0.10.50:8080/api/v1/endpoints/statuses | jq -r '"\(length) checks, \([.[] | select(.results[-1].success != true)] | length) failing"'
 ```
+
+### Automated Cluster Hygiene & Autoscaling
+- **Pod Janitor (`kube-system/pod-janitor`, every 15m)**: Sweeps `Evicted` pods, stale `Failed`/`Succeeded` pods (`>2h`), and failed Jobs (`>24h`) automatically across all namespaces (`clusters/homelab/infrastructure/23-cluster-hygiene/`).
+- **Kubernetes Descheduler (`kube-system/descheduler`, every 15m)**: Evicts duplicate pods, rebalances nodes when CPU/RAM spreads skew, and clears failed pods (`clusters/homelab/infrastructure/24-descheduler/`).
+- **KEDA + HTTP Add-on (`keda` namespace)**: Scales GPU-hungry `ai/comfyui` down to `0` pods after 15 minutes idle and transparently wakes it on the next HTTP request (`HTTPScaledObject/comfyui-scale-to-zero`).
+- **VolSync + LINSTOR Snapshots (`volsync-system` + `VolumeSnapshotClass/piraeus-ha-snap`)**: Instant copy-on-write LVM-thin CSI snapshots for local Tier-1 backups to SeaweedFS.
+- **Proxmox Unattended Security Updates (`s1`–`s3`)**: `unattended-upgrades` runs daily for Debian-Security + PVE packages (`Automatic-Reboot "false"`); when a new kernel lands, `proxmox_host_reboot_required` alerts Discord `#homelab-ops` so you can drain and reboot gracefully one host at a time. *(On Clover NVMe hosts `s1`/`s2`, `/etc/apt/apt.conf.d/99homelab-pin-clover` keeps Clover pinned #1 in `efibootmgr` after `grub-efi` updates.)*
 
 ---
 
