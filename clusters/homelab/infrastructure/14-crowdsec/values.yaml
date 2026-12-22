@@ -1,4 +1,6 @@
-# CrowdSec LAPI + Agent + AppSec (ingests Envoy public-gateway JSON logs, Authentik, and Infrared MC)
+# CrowdSec LAPI + Agent + AppSec WAF
+# Parses Envoy Gateway JSON access logs + Authentik, Vaultwarden, Jellyfin, Immich, Home Assistant, Paperless-ngx
+# Enforced at public-gateway via envoy-proxy-bouncer (ext_authz gRPC -> LAPI decisions + AppSec WAF)
 container_runtime: containerd
 
 lapi:
@@ -9,7 +11,25 @@ lapi:
     type: Recreate
   env:
     - name: COLLECTIONS
-      value: "crowdsecurity/http-cve crowdsecurity/base-http-scenarios crowdsecurity/appsec-virtual-patching crowdsecurity/appsec-generic-rules"
+      value: >-
+        yanis-kouidri/envoy
+        crowdsecurity/base-http-scenarios
+        crowdsecurity/http-cve
+        crowdsecurity/http-dos
+        crowdsecurity/http-extended-context
+        crowdsecurity/appsec-virtual-patching
+        crowdsecurity/appsec-generic-rules
+        firix/authentik
+        Dominic-Wagner/vaultwarden
+        LePresidente/jellyfin
+        gauth-fr/immich
+        crowdsecurity/home-assistant
+        andreasbrett/paperless-ngx
+    - name: BOUNCER_KEY_envoy_bouncer
+      valueFrom:
+        secretKeyRef:
+          name: crowdsec-bouncer-secret
+          key: BOUNCER_KEY
   persistentVolume:
     data:
       enabled: true
@@ -27,16 +47,86 @@ lapi:
       memory: 512Mi
 
 agent:
-  acquisition:
-    - namespace: networking
-      podName: envoy-networking-public-gateway-*
-      program: envoy
-    - namespace: game-servers
-      podName: infrared-*
-      program: infrared
+  tolerations:
+    - key: homelab.local/degraded-disk
+      operator: Equal
+      value: qvo-wear
+      effect: NoSchedule
+  acquisition: []
+  # Container-exact log paths so CrowdSec only parses real app containers (excludes litestream/shutdown-manager sidecars)
+  additionalAcquisition:
+    - source: file
+      filenames:
+        - /var/log/containers/envoy-networking-public-gateway-*_networking_envoy-*.log
+        - /var/log/containers/envoy-networking-internal-gateway-*_networking_envoy-*.log
+        - /var/log/containers/envoy-networking-dmz-auth-gateway-*_networking_envoy-*.log
+      force_inotify: true
+      poll_without_inotify: false
+      labels:
+        type: containerd
+        program: envoy
+    - source: file
+      filenames:
+        - /var/log/containers/authentik-server-*_identity_server-*.log
+      force_inotify: true
+      poll_without_inotify: false
+      labels:
+        type: containerd
+        program: authentik
+    - source: file
+      filenames:
+        - /var/log/containers/vaultwarden-*_identity_vaultwarden-*.log
+      force_inotify: true
+      poll_without_inotify: false
+      labels:
+        type: containerd
+        program: vaultwarden
+    - source: file
+      filenames:
+        - /var/log/containers/jellyfin-*_media_jellyfin-*.log
+      force_inotify: true
+      poll_without_inotify: false
+      labels:
+        type: containerd
+        program: jellyfin
+    - source: file
+      filenames:
+        - /var/log/containers/immich-server-*_personal_immich-server-*.log
+      force_inotify: true
+      poll_without_inotify: false
+      labels:
+        type: containerd
+        program: immich
+    - source: file
+      filenames:
+        - /var/log/containers/homeassistant-*_smarthome_homeassistant-*.log
+      force_inotify: true
+      poll_without_inotify: false
+      labels:
+        type: containerd
+        program: home-assistant
+    - source: file
+      filenames:
+        - /var/log/containers/paperless-*_personal_paperless-*.log
+      force_inotify: true
+      poll_without_inotify: false
+      labels:
+        type: containerd
+        program: paperless-ngx
   env:
     - name: COLLECTIONS
-      value: "crowdsecurity/http-cve crowdsecurity/base-http-scenarios"
+      value: >-
+        yanis-kouidri/envoy
+        crowdsecurity/base-http-scenarios
+        crowdsecurity/http-cve
+        crowdsecurity/http-dos
+        crowdsecurity/http-extended-context
+        firix/authentik
+        Dominic-Wagner/vaultwarden
+        LePresidente/jellyfin
+        gauth-fr/immich
+        crowdsecurity/home-assistant
+        andreasbrett/paperless-ngx
   resources:
     requests:
       cpu: 50m

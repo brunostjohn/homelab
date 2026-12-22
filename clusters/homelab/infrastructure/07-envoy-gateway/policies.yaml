@@ -52,4 +52,15 @@ spec:
     - group: gateway.networking.k8s.io
       kind: Gateway
       name: public-gateway
-  # CrowdSec ext_authz bouncer gets wired here once CrowdSec LAPI is bootstrapped in Phase 2/3!
+  extAuth:
+    failOpen: true
+    timeout: 2s
+    bodyToExtAuth:
+      maxRequestBytes: 65536
+    grpc:
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: envoy-proxy-bouncer
+          namespace: security
+          port: 8080
