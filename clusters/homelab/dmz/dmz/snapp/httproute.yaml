@@ -9,7 +9,7 @@ spec:
       namespace: networking
       sectionName: https-snapp
   hostnames:
-    - "slightlysus.link"
+    - "go.zefirsroyal.cloud"
   rules:
     - filters:
         - type: ResponseHeaderModifier

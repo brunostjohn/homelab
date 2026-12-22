@@ -44,9 +44,9 @@ spec:
             - name: DATABASE_PROVIDER
               value: "postgres"
             - name: ORIGIN
-              value: "https://slightlysus.link"
+              value: "https://go.zefirsroyal.cloud"
             - name: PUBLIC_URL
-              value: "https://slightlysus.link"
+              value: "https://go.zefirsroyal.cloud"
             - name: CHECKPOINT_DISABLE
               value: "1"
           envFrom:

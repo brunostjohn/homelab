@@ -55,8 +55,8 @@ customDNS:
     argocd.infra.zefirsroyal.cloud: 10.0.30.10
     grafana.infra.zefirsroyal.cloud: 10.0.30.10
     # Explicit public DMZ subdomains resolved directly on LAN/Tailnet (no hairpin!)
-    iam.mattmaxx.ing: 10.50.0.10
-    slightlysus.link: 10.50.0.10
+    i.zefirsroyal.cloud: 10.50.0.10
+    go.zefirsroyal.cloud: 10.50.0.10
     mc.zefirsroyal.cloud: 10.50.0.20
     cubes.zefirsroyal.cloud: 10.50.0.20
     palworld.zefirsroyal.cloud: 10.50.0.21
