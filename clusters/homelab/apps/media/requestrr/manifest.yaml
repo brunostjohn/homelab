@@ -41,7 +41,7 @@ spec:
         homelab.zefirsroyal.cloud/storage-piraeus: "true"
       containers:
         - name: requestrr
-          image: docker.io/thomst08/requestrr:v2.1.10
+          image: docker.io/thomst08/requestrr:v2.1.12@sha256:28cde58f7dd0314feb74ac73ee84937fbeba7a1332703ad5bd0700a2302a8093
           ports:
             - name: http
               containerPort: 4545
