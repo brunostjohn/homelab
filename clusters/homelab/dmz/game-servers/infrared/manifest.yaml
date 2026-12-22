@@ -89,7 +89,7 @@ spec:
               subPath: dustmaxxing.yml
               readOnly: true
         - name: cslod-forwarder
-          image: docker.io/alpine/socat:1.8.1.3@sha256:71131702f671a88b3808a70b7330f9679cd9b9933adcafadc191508edfe55bba
+          image: docker.io/alpine/socat:1.8.1.3@sha256:9377a8c05fe81402d2f68885eb417d485c02c1456b9ca6b8b60ce09064252908
           args:
             - -d
             - -d
