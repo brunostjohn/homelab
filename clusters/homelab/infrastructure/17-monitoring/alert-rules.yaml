@@ -75,12 +75,12 @@ spec:
           annotations:
             summary: "UniFi UPS 2U battery charge dropped below 50%!"
         - alert: HomelabBGPPeerDown
-          expr: cilium_bgp_control_plane_session_state < 3
+          expr: cilium_bgp_control_plane_session_state != 1
           for: 2m
           labels:
             severity: critical
           annotations:
-            summary: "Cilium BGP peering session down on {{ $labels.instance }} (peer {{ $labels.peer }})!"
+            summary: "Cilium BGP peering session down on {{ $labels.instance }} (peer {{ $labels.neighbor }})!"
         - alert: HomelabCertExpiringSoon
           expr: (certmanager_certificate_expiration_timestamp_seconds - time()) < 1209600
           for: 1h
@@ -89,19 +89,19 @@ spec:
           annotations:
             summary: "TLS cert {{ $labels.namespace }}/{{ $labels.name }} expires in <14 days!"
         - alert: HomelabTetragonRuntimeEvent
-          expr: increase(tetragon_policy_events_total[5m]) > 0
+          expr: increase(tetragon_policy_events_total{binary!~"/usr/bin/runc|/usr/bin/init|/opt/cni/bin/.*|/usr/bin/containerd.*"}[5m]) > 0
           for: 0m
           labels:
             severity: critical
           annotations:
-            summary: "Tetragon runtime security policy triggered ({{ $labels.policy }})!"
+            summary: "Tetragon runtime security policy triggered ({{ $labels.policy }}: {{ $labels.binary }})!"
         - alert: HomelabHubblePolicyDropSpike
-          expr: sum(rate(hubble_drop_total{reason="POLICY_DENIED"}[5m])) by (source_namespace, destination_namespace) > 1
-          for: 2m
+          expr: sum(rate(hubble_drop_total{reason="POLICY_DENIED"}[5m])) by (instance, protocol) > 25
+          for: 5m
           labels:
             severity: critical
           annotations:
-            summary: "Cilium policy-denied spike from {{ $labels.source_namespace }} -> {{ $labels.destination_namespace }}!"
+            summary: "Cilium policy-denied spike on {{ $labels.instance }} ({{ $labels.protocol }} >25/s)!"
         - alert: HomelabPostgresPVCWarning
           expr: (kubelet_volume_stats_used_bytes{namespace=~"databases|databases-dmz"} / kubelet_volume_stats_capacity_bytes{namespace=~"databases|databases-dmz"}) > 0.75
           for: 10m

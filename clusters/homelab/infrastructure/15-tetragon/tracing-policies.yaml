@@ -14,16 +14,42 @@ spec:
       args:
         - index: 0
           type: "int"
+      selectors:
+        - matchNamespaces:
+            - namespace: Pid
+              operator: NotIn
+              values:
+                - "host_ns"
     - call: "sys_setns"
       syscall: true
       args:
         - index: 0
           type: "int"
+      selectors:
+        - matchNamespaces:
+            - namespace: Pid
+              operator: NotIn
+              values:
+                - "host_ns"
+          matchBinaries:
+            - operator: "NotIn"
+              values:
+                - "/usr/bin/runc"
+                - "/usr/bin/init"
+                - "/opt/cni/bin/cilium-cni"
+                - "/opt/cni/bin/loopback"
+                - "/usr/bin/containerd-shim-runc-v2"
     - call: "sys_ptrace"
       syscall: true
       args:
         - index: 0
           type: "int"
+      selectors:
+        - matchNamespaces:
+            - namespace: Pid
+              operator: NotIn
+              values:
+                - "host_ns"
 ---
 apiVersion: cilium.io/v1alpha1
 kind: TracingPolicyNamespaced
