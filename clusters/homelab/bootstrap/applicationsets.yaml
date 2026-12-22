@@ -11,7 +11,7 @@ spec:
   generators:
     - git:
         repoURL: https://github.com/brunostjohn/homelab.git
-        revision: talos-v2
+        revision: main
         directories:
           - path: clusters/homelab/infrastructure/*
   template:
@@ -22,7 +22,7 @@ spec:
       project: infrastructure
       source:
         repoURL: https://github.com/brunostjohn/homelab.git
-        targetRevision: talos-v2
+        targetRevision: main
         path: "{{.path.path}}"
       destination:
         server: https://kubernetes.default.svc
@@ -52,7 +52,7 @@ spec:
   generators:
     - git:
         repoURL: https://github.com/brunostjohn/homelab.git
-        revision: talos-v2
+        revision: main
         directories:
           - path: clusters/homelab/apps/*/*
   template:
@@ -63,7 +63,7 @@ spec:
       project: apps
       source:
         repoURL: https://github.com/brunostjohn/homelab.git
-        targetRevision: talos-v2
+        targetRevision: main
         path: "{{.path.path}}"
       destination:
         server: https://kubernetes.default.svc
@@ -93,7 +93,7 @@ spec:
   generators:
     - git:
         repoURL: https://github.com/brunostjohn/homelab.git
-        revision: talos-v2
+        revision: main
         directories:
           - path: clusters/homelab/dmz/*/*
   template:
@@ -104,7 +104,7 @@ spec:
       project: dmz
       source:
         repoURL: https://github.com/brunostjohn/homelab.git
-        targetRevision: talos-v2
+        targetRevision: main
         path: "{{.path.path}}"
       destination:
         server: https://kubernetes.default.svc
