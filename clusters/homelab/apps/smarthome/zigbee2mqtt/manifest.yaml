@@ -364,15 +364,7 @@ data:
         raise RuntimeError(f"Archive verification failed: {members}")
     sha = hashlib.sha256(archive).hexdigest()
 
-    # 2. Ensure bucket exists (409 BucketAlreadyOwnedByYou is ok)
-    try:
-        with s3_req("PUT", f"/{BUCKET}"):
-            pass
-    except urllib.error.HTTPError as e:
-        if e.code not in (200, 409):
-            raise
-
-    # 3. Upload dated snapshot + latest.tar.gz and HEAD-verify size
+    # 2. Upload dated snapshot + latest.tar.gz and HEAD-verify size
     ts = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d-%H%M%S")
     dated_key = f"{PREFIX}/zigbee2mqtt-{ts}.tar.gz"
     latest_key = f"{PREFIX}/latest.tar.gz"
