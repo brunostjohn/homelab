@@ -54,19 +54,12 @@ spec:
           annotations:
             summary: "Identity/Vault service {{ $labels.deployment }} has 0 ready pods!"
         - alert: HomelabDiskHighUsage
-          expr: (kubelet_volume_stats_used_bytes{persistentvolumeclaim!="media-library"} / kubelet_volume_stats_capacity_bytes{persistentvolumeclaim!="media-library"}) > 0.85
+          expr: max by (namespace, persistentvolumeclaim) (kubelet_volume_stats_used_bytes{persistentvolumeclaim!="media-library"} / kubelet_volume_stats_capacity_bytes{persistentvolumeclaim!="media-library"}) > 0.85
           for: 15m
           labels:
             severity: warning
           annotations:
             summary: "PVC {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} is >85% full."
-        - alert: HomelabMediaPoolHighUsage
-          expr: (kubelet_volume_stats_used_bytes{persistentvolumeclaim="media-library"} / kubelet_volume_stats_capacity_bytes{persistentvolumeclaim="media-library"}) > 0.93
-          for: 30m
-          labels:
-            severity: warning
-          annotations:
-            summary: "Media library PVC is >93% full — prune media or expand jabberwock."
         - alert: HomelabTrueNASPoolDegraded
           expr: truenas_zpool_health == 0
           for: 2m
@@ -75,12 +68,12 @@ spec:
           annotations:
             summary: "TrueNAS ZFS pool {{ $labels.host }}/{{ $labels.pool }} is {{ $labels.state }}!"
         - alert: HomelabTrueNASPoolHighUsage
-          expr: truenas_zpool_capacity_ratio > 0.92
+          expr: truenas_zpool_capacity_ratio > 0.95
           for: 30m
           labels:
             severity: warning
           annotations:
-            summary: "TrueNAS ZFS pool {{ $labels.host }}/{{ $labels.pool }} is >92% full!"
+            summary: "TrueNAS ZFS pool {{ $labels.host }}/{{ $labels.pool }} is >95% full!"
         - alert: HomelabProxmoxRebootRequired
           expr: proxmox_host_reboot_required == 1
           for: 12h
@@ -117,8 +110,8 @@ spec:
           annotations:
             summary: "TLS cert {{ $labels.namespace }}/{{ $labels.name }} expires in <14 days!"
         - alert: HomelabTetragonRuntimeEvent
-          expr: increase(tetragon_policy_events_total{binary!~"/usr/bin/runc|/usr/bin/init|/opt/cni/bin/.*|/usr/bin/containerd.*"}[5m]) > 0
-          for: 0m
+          expr: increase(tetragon_policy_events_total{binary!~"/usr/bin/runc|/usr/bin/init|/opt/cni/bin/.*|/usr/bin/containerd.*|/proc/self/exe|/usr/bin/cilium-agent|/usr/local/bin/runsc|/usr/bin/nsenter|/pause"}[5m]) > 0
+          for: 1m
           labels:
             severity: critical
           annotations:
@@ -152,9 +145,9 @@ spec:
           annotations:
             summary: "CNPG WAL archiving to SeaweedFS S3 failing on {{ $labels.pod }}!"
         - alert: HomelabPostgresBackupStale
-          expr: (time() - cnpg_collector_last_available_backup_timestamp) > 129600
+          expr: (time() - max by (namespace) (cnpg_collector_last_available_backup_timestamp > 0)) > 129600
           for: 1h
           labels:
             severity: warning
           annotations:
-            summary: "No successful CNPG S3 backup for {{ $labels.pod }} in >36h!"
+            summary: "No successful CNPG S3 backup in namespace {{ $labels.namespace }} in >36h!"

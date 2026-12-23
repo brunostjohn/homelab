@@ -20,6 +20,7 @@ helmCharts:
 resources:
   - alert-rules.yaml
   - alertmanager-config.yaml
+  - dashboards.yaml
   - exporters.yaml
   - infra-monitors.yaml
   - httproute.yaml

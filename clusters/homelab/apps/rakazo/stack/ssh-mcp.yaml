@@ -245,8 +245,6 @@ spec:
         - '8081'
         - "--healthEndpoint"
         - "/health"
-        - "--healthCheck"
-        - server
         - "--stateful"
         - "--sessionTimeout"
         - '1800000'

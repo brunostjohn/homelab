@@ -24,12 +24,12 @@ data:
   WAKEUP_DRIVER: graphile
   AGENT_RUNTIME: pi
   PI_DEFAULT_PROVIDER: local
-  PI_DEFAULT_MODEL: gpt-6.1-sol
+  PI_DEFAULT_MODEL: devin/gpt-6-1-sol
   PI_DEFAULT_CREDENTIALS: host
-  RAKAZO_LOCAL_MODELS: gpt-6.1-sol,claude-sonnet-5-5
-  RAKAZO_LOCAL_MODELS_URL: http://rakazo-proxy.rakazo.svc.cluster.local:8317/v1
-  RAKAZO_LOCAL_VISION_MODELS: gpt-6.1-sol,claude-sonnet-5-5
-  RAKAZO_LOCAL_REASONING_MODELS: gpt-6.1-sol
+  RAKAZO_LOCAL_MODELS: devin/gpt-6-1-sol,claude-sonnet-5-5,claude-sonnet-5-6,claude-fable-5-2,gemini-4-neon
+  RAKAZO_LOCAL_MODELS_URL: http://cliproxy.ai.svc.cluster.local:8317/v1
+  RAKAZO_LOCAL_VISION_MODELS: devin/gpt-6-1-sol,claude-sonnet-5-5,claude-sonnet-5-6,gemini-4-neon
+  RAKAZO_LOCAL_REASONING_MODELS: devin/gpt-6-1-sol,claude-fable-5-2,gemini-4-neon
   RAKAZO_LOCAL_CONTEXT_WINDOW: '200000'
   RAKAZO_LOCAL_MAX_TOKENS: '16384'
   DB_POOL_MAX: '15'

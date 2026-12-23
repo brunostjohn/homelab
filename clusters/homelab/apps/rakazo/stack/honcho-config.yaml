@@ -54,63 +54,63 @@ data:
 
     [deriver.model_config]
     transport = "openai"
-    model = "gpt-6.1-sol"
+    model = "devin/gpt-6-1-sol"
     thinking_effort = "low"
     [deriver.model_config.overrides]
-    base_url = "http://rakazo-proxy.rakazo.svc.cluster.local:8317/v1"
+    base_url = "http://cliproxy.ai.svc.cluster.local:8317/v1"
 
     [summary.model_config]
     transport = "openai"
-    model = "gpt-6.1-sol"
+    model = "devin/gpt-6-1-sol"
     thinking_effort = "low"
     [summary.model_config.overrides]
-    base_url = "http://rakazo-proxy.rakazo.svc.cluster.local:8317/v1"
+    base_url = "http://cliproxy.ai.svc.cluster.local:8317/v1"
 
     [dream.deduction_model_config]
     transport = "openai"
-    model = "gpt-6.1-sol"
+    model = "devin/gpt-6-1-sol"
     thinking_effort = "low"
     [dream.deduction_model_config.overrides]
-    base_url = "http://rakazo-proxy.rakazo.svc.cluster.local:8317/v1"
+    base_url = "http://cliproxy.ai.svc.cluster.local:8317/v1"
 
     [dream.induction_model_config]
     transport = "openai"
-    model = "gpt-6.1-sol"
+    model = "devin/gpt-6-1-sol"
     thinking_effort = "low"
     [dream.induction_model_config.overrides]
-    base_url = "http://rakazo-proxy.rakazo.svc.cluster.local:8317/v1"
+    base_url = "http://cliproxy.ai.svc.cluster.local:8317/v1"
 
     [dialectic.levels.minimal.model_config]
     transport = "openai"
-    model = "gpt-6.1-sol"
+    model = "devin/gpt-6-1-sol"
     thinking_effort = "low"
     [dialectic.levels.minimal.model_config.overrides]
-    base_url = "http://rakazo-proxy.rakazo.svc.cluster.local:8317/v1"
+    base_url = "http://cliproxy.ai.svc.cluster.local:8317/v1"
 
     [dialectic.levels.low.model_config]
     transport = "openai"
-    model = "gpt-6.1-sol"
+    model = "devin/gpt-6-1-sol"
     thinking_effort = "low"
     [dialectic.levels.low.model_config.overrides]
-    base_url = "http://rakazo-proxy.rakazo.svc.cluster.local:8317/v1"
+    base_url = "http://cliproxy.ai.svc.cluster.local:8317/v1"
 
     [dialectic.levels.medium.model_config]
     transport = "openai"
-    model = "gpt-6.1-sol"
+    model = "devin/gpt-6-1-sol"
     thinking_effort = "low"
     [dialectic.levels.medium.model_config.overrides]
-    base_url = "http://rakazo-proxy.rakazo.svc.cluster.local:8317/v1"
+    base_url = "http://cliproxy.ai.svc.cluster.local:8317/v1"
 
     [dialectic.levels.high.model_config]
     transport = "openai"
-    model = "gpt-6.1-sol"
+    model = "devin/gpt-6-1-sol"
     thinking_effort = "low"
     [dialectic.levels.high.model_config.overrides]
-    base_url = "http://rakazo-proxy.rakazo.svc.cluster.local:8317/v1"
+    base_url = "http://cliproxy.ai.svc.cluster.local:8317/v1"
 
     [dialectic.levels.max.model_config]
     transport = "openai"
-    model = "gpt-6.1-sol"
+    model = "devin/gpt-6-1-sol"
     thinking_effort = "low"
     [dialectic.levels.max.model_config.overrides]
-    base_url = "http://rakazo-proxy.rakazo.svc.cluster.local:8317/v1"
+    base_url = "http://cliproxy.ai.svc.cluster.local:8317/v1"

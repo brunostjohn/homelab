@@ -45,20 +45,26 @@ data:
       uwsgi_temp_path /tmp/uwsgi_temp;
       scgi_temp_path /tmp/scgi_temp;
 
-      # Port 8316: AI API plane only — WebUI & management endpoints hard-blocked here
-      # (Leaves 8317 free inside the pod network namespace for ecpa-web's managed CLIProxyAPI kernel)
+      map $http_upgrade $connection_upgrade {
+        default upgrade;
+        ''      close;
+      }
+
+      # Port 8316: AI API plane only — proxies directly to ecpa-web's managed CPA kernel (127.0.0.1:8317)
+      # WebUI & management endpoints are hard-blocked here; WebSocket upgrades supported for Codex.
       server {
         listen 8316;
         server_name _;
 
         location ~ ^/(v1/|v1beta/|openai/v1/|backend-api/codex/|healthz$) {
-          proxy_pass http://127.0.0.1:9317;
+          proxy_pass http://127.0.0.1:8317;
           proxy_http_version 1.1;
           proxy_set_header Host $host;
           proxy_set_header X-Real-IP $remote_addr;
           proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
           proxy_set_header X-Forwarded-Proto https;
-          proxy_set_header Connection "";
+          proxy_set_header Upgrade $http_upgrade;
+          proxy_set_header Connection $connection_upgrade;
           proxy_buffering off;
           proxy_read_timeout 600s;
         }

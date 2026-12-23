@@ -7,6 +7,12 @@ defaultRules:
     KubeMemoryOvercommit: true
     InfoInhibitor: true
     KubeProxyDown: true
+    NodeSystemSaturation: true
+    NodeDiskIOSaturation: true
+    KubeAPIErrorBudgetBurn: true
+    KubePersistentVolumeFillingUp: true
+    KubePersistentVolumeInodesFillingUp: true
+    TargetDown: true
 
 kubeProxy:
   enabled: false
@@ -86,6 +92,16 @@ grafana:
     homelab.zefirsroyal.cloud/storage-piraeus: "true"
   deploymentStrategy:
     type: Recreate
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      labelValue: "1"
+      defaultFolderName: "99 - Kubernetes Internals"
+      folderAnnotation: grafana_folder
+      provider:
+        foldersFromFilesStructure: false
+        allowUiUpdates: true
   hostAliases:
     - ip: "10.96.254.43"
       hostnames: ["auth.zefirsroyal.cloud"]
@@ -105,6 +121,8 @@ grafana:
   grafana.ini:
     server:
       root_url: https://grafana.infra.zefirsroyal.cloud
+    dashboards:
+      default_home_dashboard_path: /tmp/dashboards/homelab-mission-control.json
     auth:
       signout_redirect_url: https://auth.zefirsroyal.cloud/application/o/grafana/end-session/
       oauth_auto_login: true

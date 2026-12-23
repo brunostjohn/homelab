@@ -9,7 +9,6 @@ resources:
   - honcho-config.yaml
   - computer-services.yaml
   - embeddings.yaml
-  - proxy.yaml
   - honcho-migration.yaml
   - honcho.yaml
   - migration.yaml

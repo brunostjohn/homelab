@@ -1,7 +1,7 @@
-# Declarative AlertmanagerConfig:
+# Declarative AlertmanagerConfig (Low-Noise):
 #   - Watchdog -> Healthchecks.io dead-man's switch (every 5m)
-#   - severity=critical -> Discord #homelab-critical
-#   - severity=warning  -> Discord #homelab-ops
+#   - severity=critical -> Discord #homelab-critical (4h repeat, with resolved)
+#   - severity=warning  -> Discord #homelab-ops (24h repeat, no resolved spam)
 apiVersion: monitoring.coreos.com/v1alpha1
 kind: AlertmanagerConfig
 metadata:
@@ -12,9 +12,9 @@ metadata:
 spec:
   route:
     groupBy: ["alertname", "namespace", "severity"]
-    groupWait: 30s
-    groupInterval: 5m
-    repeatInterval: 4h
+    groupWait: 2m
+    groupInterval: 15m
+    repeatInterval: 24h
     receiver: "discord-ops"
     routes:
       - matchers:
@@ -28,12 +28,16 @@ spec:
           - name: severity
             value: critical
         receiver: "discord-critical"
-        repeatInterval: 1h
+        groupWait: 30s
+        groupInterval: 10m
+        repeatInterval: 4h
       - matchers:
           - name: severity
             value: warning
         receiver: "discord-ops"
-        repeatInterval: 4h
+        groupWait: 2m
+        groupInterval: 15m
+        repeatInterval: 24h
   receivers:
     - name: "healthchecks-watchdog"
       webhookConfigs:
@@ -54,6 +58,6 @@ spec:
         - apiURL:
             name: discord-webhooks
             key: OPS_WEBHOOK_URL
-          sendResolved: true
+          sendResolved: false
           title: '[{{ .Status | toUpper }}] {{ .CommonLabels.alertname }} ({{ .CommonLabels.namespace }})'
           message: '{{ range .Alerts }}{{ .Annotations.summary }}{{ if .Annotations.description }} — {{ .Annotations.description }}{{ end }}{{ "\n" }}{{ end }}'
