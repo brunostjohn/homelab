@@ -41,16 +41,15 @@ kind: LinstorCluster
 metadata:
   name: linstorcluster
 spec:
+  # Run satellites + CSI node across all Linux nodes: t1/t2/t3 provide ssd-thin pools,
+  # while bare-metal t4 runs diskless so t4 workloads (e.g. Zigbee2MQTT) natively mount piraeus-ha!
   nodeSelector:
-    homelab.zefirsroyal.cloud/storage-piraeus: "true"
-  # Run linstor-csi-node on all Linux nodes (including bare-metal t4) so non-satellite nodes
-  # can mount ReadWriteMany piraeus-ha volumes exported by linstor-csi-nfs-server on t1/t2.
-  csiNode:
+    kubernetes.io/os: linux
+  nfsServer:
     podTemplate:
       spec:
         nodeSelector:
-          $patch: replace
-          kubernetes.io/os: linux
+          homelab.zefirsroyal.cloud/storage-piraeus: "true"
   internalTLS:
     certManager:
       name: linstor-ca
@@ -99,6 +98,49 @@ spec:
         - name: systemd-bus-socket
           $patch: delete
         # Talos /etc is read-only; redirect LVM config/archive/backup hostPaths under writable /var
+        - name: etc-lvm
+          hostPath:
+            path: /var/etc/lvm
+            type: DirectoryOrCreate
+        - name: etc-lvm-archive
+          hostPath:
+            path: /var/etc/lvm/archive
+            type: DirectoryOrCreate
+        - name: etc-lvm-backup
+          hostPath:
+            path: /var/etc/lvm/backup
+            type: DirectoryOrCreate
+---
+# Diskless Piraeus satellite config for bare-metal t4 (mounts remote piraeus-ha DRBD9 replicas from t1/t2)
+apiVersion: piraeus.io/v1
+kind: LinstorSatelliteConfiguration
+metadata:
+  name: talos-diskless
+spec:
+  nodeSelector:
+    homelab.zefirsroyal.cloud/bare-metal: "true"
+  internalTLS:
+    certManager:
+      name: linstor-ca
+      kind: Issuer
+  podTemplate:
+    spec:
+      initContainers:
+        - name: drbd-module-loader
+          $patch: delete
+        - name: drbd-shutdown-guard
+          $patch: delete
+      volumes:
+        - name: usr-src
+          $patch: delete
+        - name: lib-modules
+          $patch: delete
+        - name: run-systemd-system
+          $patch: delete
+        - name: run-drbd-shutdown-guard
+          $patch: delete
+        - name: systemd-bus-socket
+          $patch: delete
         - name: etc-lvm
           hostPath:
             path: /var/etc/lvm
