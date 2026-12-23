@@ -82,7 +82,7 @@ spec:
           annotations:
             summary: "TrueNAS disk {{ $labels.host }} /dev/{{ $labels.disk }} ({{ $labels.model }} S/N {{ $labels.serial }}) FAILED SMART health!"
         - alert: HomelabTrueNASDiskFailingSectors
-          expr: (truenas_disk_pending_sectors >= 5) or (truenas_disk_uncorrectable_sectors >= 5) or (truenas_disk_reallocated_sectors >= 10)
+          expr: (truenas_disk_pending_sectors >= 5) or (truenas_disk_uncorrectable_sectors{protocol!="scsi"} >= 5) or (increase(truenas_disk_uncorrectable_sectors{protocol="scsi"}[7d]) > 0) or (truenas_disk_reallocated_sectors >= 10)
           for: 6h
           labels:
             severity: warning
