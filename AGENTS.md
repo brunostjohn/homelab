@@ -25,6 +25,7 @@
 | `10.0.3.1`, `.5` | TrueNAS storage | `s1.truenas` `jabberwock` (`.3.1`), `s3.truenas` `floof` (`.3.5`) |
 | `10.0.10.50–52` | Out-of-Band Liferaft Pis | VIP `.50`, `pi-1` `.51`, `pi-2` `.52` (Blocky, Tailscale, Gatus, NUT) |
 | `10.0.15.10` | `claw` Docker VM | Rakazo sandboxes (`nftables` egress-locked from LAN/infra) |
+| `10.0.15.20` | `forge` Dev/Agent VM | Dedicated Option B trusted devbox on `s1` (16c/24G, Bazel remote, Tailscale, Rex, T3, Capy) |
 | `10.0.20.10–14` | Talos Cluster | Control-plane VIP `.10`; `t1` (`.11`), `t2` (`.12`), `t3` (`.13`), `t4`/`s7` GPU (`.14`) |
 | `10.0.30.10` | Envoy `internal-gateway` | All private `*.zefirsroyal.cloud` & `*.infra.zefirsroyal.cloud` |
 | `10.0.30.20–42` | Internal L4 VIPs | `.20` Authentik LDAP, `.21` EMQX 3-node MQTT cluster (auth+ACL), `.22` Bazel frontend, `.25` Bazel scheduler, `.26` VictoriaLogs syslog, `.42` HA HomeKit HAP |

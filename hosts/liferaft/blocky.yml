@@ -42,6 +42,7 @@ customDNS:
     pi-2.infra.zefirsroyal.cloud: 10.0.10.52
     dns.infra.zefirsroyal.cloud: 10.0.10.50
     claw.infra.zefirsroyal.cloud: 10.0.15.10
+    forge.infra.zefirsroyal.cloud: 10.0.15.20
     # Proxied infra UIs with real Let's Encrypt TLS via internal-gateway
     s1.pve.infra.zefirsroyal.cloud: 10.0.30.10
     s2.pve.infra.zefirsroyal.cloud: 10.0.30.10
