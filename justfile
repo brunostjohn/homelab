@@ -43,10 +43,18 @@ dr-test:
   kubectl create job --from=cronjob/backup-restore-verify "dr-verify-manual-$(date +%s)" -n gitops
   @echo "Job created! Watch with: kubectl logs -n gitops -l job-name=dr-verify-manual -f"
 
+# Preview Ansible drift across all 7 non-Talos Linux hosts (optional limit, e.g. just hosts-diff forge)
+hosts-diff limit="all":
+  cd hosts/ansible && ansible-playbook site.yml --limit "{{limit}}" --check --diff
+
+# Converge all 7 non-Talos Linux hosts via Ansible (optional limit, e.g. just hosts-apply liferaft)
+hosts-apply limit="all":
+  cd hosts/ansible && ansible-playbook site.yml --limit "{{limit}}" --diff
+
 # Create the `forge` Proxmox VM (VMID 110 on s1, 10.0.15.20) via cloud-init
 forge-create:
   ./hosts/forge/create-vm.sh
 
-# Idempotently provision toolchains, Docker, Bazel, Tailscale, Rex, T3, Capy Dock & Devin on `forge`
+# Idempotently converge `forge` via Ansible
 forge-provision:
-  ./hosts/forge/provision.sh
+  cd hosts/ansible && ansible-playbook site.yml --limit forge --diff

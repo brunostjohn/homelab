@@ -4,8 +4,8 @@ Declarative, reproducible rebuild tooling for the **Option B ("Trusted Devbox")*
 
 ## Rebuild from Scratch
 ```bash
-just forge-create     # Creates & boots Ubuntu 24.04 cloud-init VM 110 on s1
-just forge-provision  # Installs toolchains, Docker, Bazel remote, Tailscale, Rex, T3, Capy Dock, Devin
+just forge-create       # Creates & boots Ubuntu 24.04 cloud-init VM 110 on s1
+just hosts-apply forge  # Converges toolchains, Docker, Bazel, Tailscale, Rex, T3, Capy Dock, Devin, Komodo Periphery & unattended-upgrades via Ansible
 ```
 
 ## One-Time Interactive Auth After Rebuild

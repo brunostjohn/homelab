@@ -1,0 +1,36 @@
+---
+- name: Ensure /opt/liferaft exists
+  ansible.builtin.file:
+    path: /opt/liferaft
+    state: directory
+    mode: "0755"
+
+- name: Deploy Blocky HA DNS configuration
+  ansible.builtin.copy:
+    src: "{{ homelab_repo_root }}/hosts/liferaft/blocky.yml"
+    dest: /opt/liferaft/blocky.yml
+    mode: "0644"
+  notify: Restart liferaft-blocky
+
+- name: Deploy Gatus configuration
+  ansible.builtin.copy:
+    src: "{{ homelab_repo_root }}/hosts/liferaft/gatus.yaml"
+    dest: /opt/liferaft/gatus.yaml
+    mode: "0644"
+  notify: Restart liferaft-gatus
+
+- name: Deploy Liferaft Docker Compose stack
+  ansible.builtin.copy:
+    src: "{{ homelab_repo_root }}/hosts/liferaft/compose.yml"
+    dest: /opt/liferaft/compose.yml
+    mode: "0644"
+  notify: Reconcile liferaft compose
+
+- name: Deploy UPS watchdog & shutdown scripts
+  ansible.builtin.copy:
+    src: "{{ homelab_repo_root }}/hosts/liferaft/{{ item }}"
+    dest: "/opt/liferaft/{{ item }}"
+    mode: "0755"
+  loop:
+    - ups-watchdog.sh
+    - ups-shutdown.sh

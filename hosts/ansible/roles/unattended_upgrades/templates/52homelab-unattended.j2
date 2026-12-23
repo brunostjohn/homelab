@@ -1,0 +1,24 @@
+// Managed by Ansible (hosts/ansible/roles/unattended_upgrades) — do not edit manually.
+{% if unattended_use_origins_pattern | default(true) %}
+Unattended-Upgrade::Origins-Pattern {
+{% for origin in unattended_origins %}
+  "{{ origin }}";
+{% endfor %}
+};
+{% else %}
+Unattended-Upgrade::Allowed-Origins {
+{% for origin in unattended_origins %}
+  "{{ origin }}";
+{% endfor %}
+};
+{% endif %}
+
+Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
+Unattended-Upgrade::Remove-New-Unused-Dependencies "true";
+Unattended-Upgrade::Remove-Unused-Dependencies "true";
+Unattended-Upgrade::Automatic-Reboot "{{ 'true' if (unattended_auto_reboot | default(false)) else 'false' }}";
+{% if unattended_auto_reboot | default(false) %}
+Unattended-Upgrade::Automatic-Reboot-WithUsers "true";
+Unattended-Upgrade::Automatic-Reboot-Time "{{ unattended_reboot_time | default('04:00') }}";
+{% endif %}
+Unattended-Upgrade::SyslogEnable "true";
