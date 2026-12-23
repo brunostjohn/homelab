@@ -37,7 +37,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: zipline
-          image: ghcr.io/diced/zipline:4.8.4
+          image: ghcr.io/diced/zipline:4.8.5@sha256:e2628430fa0af22771d87697e6c0801400b573756590b33e59f851e239e3adb5
           ports:
             - name: http
               containerPort: 3000
