@@ -42,3 +42,11 @@ talos-upgrade node:
 dr-test:
   kubectl create job --from=cronjob/backup-restore-verify "dr-verify-manual-$(date +%s)" -n gitops
   @echo "Job created! Watch with: kubectl logs -n gitops -l job-name=dr-verify-manual -f"
+
+# Create the `forge` Proxmox VM (VMID 110 on s1, 10.0.15.20) via cloud-init
+forge-create:
+  ./hosts/forge/create-vm.sh
+
+# Idempotently provision toolchains, Docker, Bazel, Tailscale, Rex, T3, Capy Dock & Devin on `forge`
+forge-provision:
+  ./hosts/forge/provision.sh

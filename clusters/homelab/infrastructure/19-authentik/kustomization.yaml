@@ -11,6 +11,7 @@ helmCharts:
     valuesFile: values.yaml
 
 resources:
+  - blueprint-cliproxy.yaml
   - httproute.yaml
   - netpol.yaml
   - referencegrant.yaml

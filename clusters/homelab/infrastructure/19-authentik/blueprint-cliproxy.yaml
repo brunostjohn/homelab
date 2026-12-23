@@ -1,0 +1,47 @@
+# Declarative Authentik Blueprint for CLIProxyAPI (EasyCLIProxyAPI) ForwardAuth SSO
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: authentik-blueprint-cliproxy
+  namespace: identity
+data:
+  cliproxy-forwardauth.yaml: |
+    version: 1
+    metadata:
+      name: homelab-cliproxy-forwardauth
+    entries:
+      - model: authentik_providers_proxy.proxyprovider
+        id: cliproxy-provider
+        identifiers:
+          name: CLIProxyAPI Management
+        attrs:
+          authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+          invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+          mode: forward_single
+          external_host: https://cliproxy.zefirsroyal.cloud
+          access_token_validity: days=7
+      - model: authentik_core.application
+        id: cliproxy-app
+        identifiers:
+          slug: cliproxy
+        attrs:
+          name: CLIProxyAPI
+          provider: !KeyOf cliproxy-provider
+          meta_launch_url: https://cliproxy.zefirsroyal.cloud
+          meta_description: EasyCLIProxyAPI WebUI & AI Proxy Gateway
+          open_in_new_tab: true
+          policy_engine_mode: any
+      - model: authentik_policies.policybinding
+        identifiers:
+          target: !KeyOf cliproxy-app
+          group: !Find [authentik_core.group, [name, authentik Admins]]
+        attrs:
+          order: 0
+          enabled: true
+          negate: false
+      - model: authentik_outposts.outpost
+        identifiers:
+          managed: goauthentik.io/outposts/embedded
+        attrs:
+          providers:
+            - !KeyOf cliproxy-provider

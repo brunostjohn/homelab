@@ -1,6 +1,6 @@
-# CLIProxyAPI + Management Center Web UI (cliproxy.zefirsroyal.cloud, piraeus-ha 1Gi, LAN/Tailscale-only)
-# - Management UI & /v0|/v8/management/* are protected by Authentik ForwardAuth (zero password prompt via sso-proxy sidecar).
-# - AI API endpoints (/v1/*, /v1beta/*) bypass Authentik and authenticate via Bearer CLIPROXY_API_KEY.
+# EasyCLIProxyAPI (ecpa-web v0.3.159 + managed CLIProxyAPI core) behind Authentik ForwardAuth SSO
+# - WebUI (https://cliproxy.zefirsroyal.cloud) is gated by Authentik ForwardAuth with zero-password SSO via sso-proxy.
+# - AI API endpoints (/v1/*, /v1beta/*, /openai/v1/*, /backend-api/codex/*, /healthz) bypass Authentik (Bearer API key).
 # - Secrets live off-repo in K8s Secret/cliproxy-secrets (CLIPROXY_API_KEY, CLIPROXY_MANAGEMENT_KEY).
 ---
 apiVersion: v1
@@ -23,43 +23,6 @@ metadata:
   name: cliproxy-config-template
   namespace: ai
 data:
-  config.yaml: |
-    config-version: 8
-
-    server:
-      host: "127.0.0.1"
-      port: 8318
-      shutdown-timeout: 15
-      response-compression:
-        enabled: true
-        min-bytes: 1024
-      trusted-proxies:
-        - "127.0.0.1/32"
-        - "10.244.0.0/16"
-      kv-store:
-        disabled: false
-        sync-mode: "batch"
-
-    management:
-      allow-remote: true
-      secret-key: "__CLIPROXY_MANAGEMENT_KEY__"
-      disable-control-panel: false
-      panel-github-repository: "https://github.com/router-for-me/Cli-Proxy-API-Management-Center"
-
-    access:
-      api-keys:
-        - "__CLIPROXY_API_KEY__"
-
-    routing:
-      strategy: "round-robin"
-
-    requests:
-      request-retry: 3
-      max-retry-interval: 30
-
-    oauth:
-      auth-dir: "/data/auths"
-
   nginx.conf: |
     pid /tmp/nginx.pid;
     worker_processes 1;
@@ -74,7 +37,7 @@ data:
       default_type application/octet-stream;
       sendfile on;
       keepalive_timeout 65;
-      client_max_body_size 50m;
+      client_max_body_size 64m;
 
       client_body_temp_path /tmp/client_body;
       proxy_temp_path /tmp/proxy_temp;
@@ -82,82 +45,106 @@ data:
       uwsgi_temp_path /tmp/uwsgi_temp;
       scgi_temp_path /tmp/scgi_temp;
 
-      # Port 8317: AI API plane (/v1/*, /v1beta/*) — management endpoints hard-blocked here
+      # Port 8317: AI API plane only — WebUI & management endpoints hard-blocked here
       server {
         listen 8317;
         server_name _;
 
-        location ~ ^/(management\.html|v[08]/management(/|$)) {
-          return 403;
-        }
-
-        location / {
-          proxy_pass http://127.0.0.1:8318;
+        location ~ ^/(v1/|v1beta/|openai/v1/|backend-api/codex/|healthz$) {
+          proxy_pass http://127.0.0.1:9317;
           proxy_http_version 1.1;
           proxy_set_header Host $host;
           proxy_set_header X-Real-IP $remote_addr;
           proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-          proxy_set_header X-Forwarded-Proto $scheme;
+          proxy_set_header X-Forwarded-Proto https;
           proxy_set_header Connection "";
           proxy_buffering off;
           proxy_read_timeout 600s;
         }
+
+        location / {
+          return 403;
+        }
       }
 
-      # Port 8319: Management plane — reachable ONLY from Envoy Gateway after Authentik ForwardAuth
+      # Port 8319: EasyCLIProxyAPI WebUI plane — reachable ONLY from Envoy Gateway after Authentik ForwardAuth
       server {
         listen 8319;
         server_name _;
+
+        # Server-side SSO session minting: password never leaves the pod or touches the browser
+        location = /api/auth/sso-login {
+          if ($http_x_authentik_username = "") {
+            return 401;
+          }
+          proxy_pass http://127.0.0.1:9317/api/auth/login;
+          proxy_method POST;
+          proxy_http_version 1.1;
+          proxy_set_header Host cliproxy.zefirsroyal.cloud;
+          proxy_set_header Origin https://cliproxy.zefirsroyal.cloud;
+          proxy_set_header X-Forwarded-Host cliproxy.zefirsroyal.cloud;
+          proxy_set_header X-Forwarded-Proto https;
+          proxy_set_header X-Real-IP $remote_addr;
+          proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+          proxy_set_header X-ECPA-Client webui;
+          proxy_set_header Content-Type application/json;
+          proxy_set_body '{"password":"__CLIPROXY_MANAGEMENT_KEY__","remember":true}';
+        }
+
+        location = /api/events {
+          if ($http_x_authentik_username = "") {
+            return 401;
+          }
+          proxy_pass http://127.0.0.1:9317;
+          proxy_http_version 1.1;
+          proxy_set_header Host $host;
+          proxy_set_header X-Forwarded-Host $host;
+          proxy_set_header X-Forwarded-Proto https;
+          proxy_set_header X-Real-IP $remote_addr;
+          proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+          proxy_set_header Connection "";
+          proxy_buffering off;
+          proxy_read_timeout 3600s;
+        }
+
+        # Redirect legacy /management.html URL to EasyCLIProxyAPI root
+        location = /management.html {
+          if ($http_x_authentik_username = "") {
+            return 401;
+          }
+          return 302 /;
+        }
 
         location = / {
           if ($http_x_authentik_username = "") {
             return 401;
           }
-          return 302 /management.html;
-        }
-
-        location = /management.html {
-          if ($http_x_authentik_username = "") {
-            return 401;
-          }
-          proxy_pass http://127.0.0.1:8318;
+          proxy_pass http://127.0.0.1:9317;
           proxy_http_version 1.1;
           proxy_set_header Host $host;
+          proxy_set_header X-Forwarded-Host $host;
+          proxy_set_header X-Forwarded-Proto https;
           proxy_set_header X-Real-IP $remote_addr;
           proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-          proxy_set_header X-Forwarded-Proto $scheme;
           proxy_set_header Accept-Encoding "";
           sub_filter_once on;
-          sub_filter '</head>' '<script>(function(){try{if(localStorage.getItem("isLoggedIn")==="true"||sessionStorage.getItem("ak_sso_tried"))return;var done=false;var run=function(){if(done)return;var pw=document.querySelector("input[type=password]");var btn=document.querySelector("button[type=submit]");if(!pw||!btn)return;done=true;sessionStorage.setItem("ak_sso_tried","1");var s=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set;s.call(pw,"authentik-sso");pw.dispatchEvent(new Event("input",{bubbles:true}));var cb=document.querySelector("input[type=checkbox]");if(cb&&!cb.checked)cb.click();setTimeout(function(){btn.click();},50);};var obs=new MutationObserver(run);obs.observe(document.documentElement,{childList:true,subtree:true});document.addEventListener("DOMContentLoaded",run);run();}catch(e){}})();</script></head>';
-        }
-
-        location ~ ^/v[08]/management(/|$) {
-          if ($http_x_authentik_username = "") {
-            return 401;
-          }
-          proxy_pass http://127.0.0.1:8318;
-          proxy_http_version 1.1;
-          proxy_set_header Host $host;
-          proxy_set_header X-Real-IP $remote_addr;
-          proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-          proxy_set_header X-Forwarded-Proto $scheme;
-          proxy_set_header Authorization "";
-          proxy_set_header X-Management-Key "__CLIPROXY_MANAGEMENT_KEY__";
-          proxy_set_header Connection "";
-          proxy_buffering off;
-          proxy_read_timeout 300s;
+          sub_filter '</head>' '<script>(function(){try{if(sessionStorage.getItem("ecpa_ak_sso"))return;fetch("/api/auth/status",{credentials:"same-origin"}).then(function(r){return r.json();}).then(function(d){if(d&&d.authRequired&&!d.authenticated){sessionStorage.setItem("ecpa_ak_sso","1");return fetch("/api/auth/sso-login",{method:"POST",credentials:"same-origin"}).then(function(r){if(r.ok)location.reload();});}}).catch(function(){});}catch(e){}})();</script></head>';
         }
 
         location / {
           if ($http_x_authentik_username = "") {
             return 401;
           }
-          proxy_pass http://127.0.0.1:8318;
+          proxy_pass http://127.0.0.1:9317;
           proxy_http_version 1.1;
           proxy_set_header Host $host;
+          proxy_set_header X-Forwarded-Host $host;
+          proxy_set_header X-Forwarded-Proto https;
           proxy_set_header X-Real-IP $remote_addr;
           proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-          proxy_set_header X-Forwarded-Proto $scheme;
+          proxy_set_header Connection "";
+          proxy_buffering off;
+          proxy_read_timeout 300s;
         }
       }
     }
@@ -196,6 +183,38 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       initContainers:
+        - name: fetch-ecpa-web
+          image: docker.io/curlimages/curl:8.12.1@sha256:94e9e444bcba979c2ea12e27ae39bee4cd10bc7041a4727a558e213744e6
+          command:
+            - sh
+            - -eu
+            - -c
+            - |
+              ECPA_VER="v0.3.159"
+              ECPA_SHA256="5b80de2e831bf5be501a6696f3f80245610ee52e037cc84e07c10696b8e74662"
+              TARGET="/data/ecpa-bin/${ECPA_VER}"
+              if [ -x "${TARGET}/EasyCLIProxyAPI-web" ]; then
+                echo "EasyCLIProxyAPI-web ${ECPA_VER} already cached on PVC"
+                exit 0
+              fi
+              mkdir -p "${TARGET}" /tmp/ecpa-dl
+              curl -fsSL --retry 3 \
+                "https://github.com/router-for-me/EasyCLIProxyAPI/releases/download/${ECPA_VER}/EasyCLIProxyAPI-web-${ECPA_VER}-Linux-amd64.tar.gz" \
+                -o /tmp/ecpa-dl/ecpa.tar.gz
+              echo "${ECPA_SHA256}  /tmp/ecpa-dl/ecpa.tar.gz" | sha256sum -c -
+              tar -xzf /tmp/ecpa-dl/ecpa.tar.gz --strip-components=1 -C "${TARGET}"
+              chmod +x "${TARGET}/EasyCLIProxyAPI-web"
+              rm -rf /tmp/ecpa-dl
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
         - name: bootstrap-config
           image: docker.io/library/busybox:1.38.0@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
           command:
@@ -203,20 +222,7 @@ spec:
             - -eu
             - -c
             - |
-              mkdir -p /data/auths /data/static /data/logs /data/plugins
-              if [ ! -f /data/config.yaml ]; then
-                sed \
-                  -e "s|__CLIPROXY_API_KEY__|${CLIPROXY_API_KEY}|g" \
-                  -e "s|__CLIPROXY_MANAGEMENT_KEY__|${CLIPROXY_MANAGEMENT_KEY}|g" \
-                  /template/config.yaml > /data/config.yaml
-                chmod 0600 /data/config.yaml
-              else
-                # Ensure CLIProxyAPI stays bound to loopback behind sso-proxy on upgrades
-                sed -i \
-                  -e 's|^  host: ""|  host: "127.0.0.1"|' \
-                  -e 's|^  port: 8317|  port: 8318|' \
-                  /data/config.yaml
-              fi
+              mkdir -p /data/ecpa /data/ecpa/.config /data/ecpa/.local/share
               sed "s|__CLIPROXY_MANAGEMENT_KEY__|${CLIPROXY_MANAGEMENT_KEY}|g" \
                 /template/nginx.conf > /run-nginx/nginx.conf
               chmod 0600 /run-nginx/nginx.conf
@@ -237,18 +243,40 @@ spec:
             - name: nginx-runtime
               mountPath: /run-nginx
       containers:
-        - name: cliproxy
+        - name: ecpa-web
           image: docker.io/eceasy/cli-proxy-api:v8.1.37@sha256:d071d69cdb0d59431d70557c028dafd67880b8749c033f3a95d999af8108975f
+          workingDir: /data/ecpa-bin/v0.3.159
           command:
-            - /CLIProxyAPI/CLIProxyAPI
+            - /data/ecpa-bin/v0.3.159/EasyCLIProxyAPI-web
           args:
-            - --config
-            - /data/config.yaml
+            - --host
+            - "127.0.0.1"
+            - --port
+            - "9317"
+            - --data-dir
+            - /data/ecpa
           env:
-            - name: WRITABLE_PATH
-              value: "/data"
+            - name: ECPA_DATA_DIR
+              value: "/data/ecpa"
+            - name: ECPA_WEB_HOST
+              value: "127.0.0.1"
+            - name: ECPA_WEB_PORT
+              value: "9317"
+            - name: ECPA_WEB_TRUST_PROXY
+              value: "true"
+            - name: ECPA_WEB_TRUSTED_PROXY_CIDRS
+              value: "127.0.0.1/32,10.244.0.0/16"
+            - name: ECPA_WEB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: cliproxy-secrets
+                  key: CLIPROXY_MANAGEMENT_KEY
             - name: HOME
-              value: "/data"
+              value: "/data/ecpa"
+            - name: XDG_CONFIG_HOME
+              value: "/data/ecpa/.config"
+            - name: XDG_DATA_HOME
+              value: "/data/ecpa/.local/share"
             - name: TZ
               value: "Europe/Dublin"
           readinessProbe:
@@ -256,16 +284,16 @@ spec:
               command:
                 - /bin/bash
                 - -c
-                - "exec 3<>/dev/tcp/127.0.0.1/8318"
-            initialDelaySeconds: 3
+                - "exec 3<>/dev/tcp/127.0.0.1/9317"
+            initialDelaySeconds: 5
             periodSeconds: 10
           livenessProbe:
             exec:
               command:
                 - /bin/bash
                 - -c
-                - "exec 3<>/dev/tcp/127.0.0.1/8318"
-            initialDelaySeconds: 10
+                - "exec 3<>/dev/tcp/127.0.0.1/9317"
+            initialDelaySeconds: 15
             periodSeconds: 20
           securityContext:
             allowPrivilegeEscalation: false
@@ -274,23 +302,14 @@ spec:
               drop: ["ALL"]
           resources:
             requests:
-              cpu: 50m
-              memory: 128Mi
+              cpu: 100m
+              memory: 256Mi
             limits:
               cpu: "2"
-              memory: 1Gi
+              memory: 2Gi
           volumeMounts:
             - name: data
               mountPath: /data
-            - name: data
-              mountPath: /CLIProxyAPI/static
-              subPath: static
-            - name: data
-              mountPath: /CLIProxyAPI/logs
-              subPath: logs
-            - name: data
-              mountPath: /CLIProxyAPI/plugins
-              subPath: plugins
             - name: tmp
               mountPath: /tmp
         - name: sso-proxy
@@ -375,7 +394,7 @@ spec:
       port: 8319
       targetPort: mgmt
 ---
-# API-only HTTPRoute (Bearer CLIPROXY_API_KEY; bypasses Authentik ForwardAuth)
+# API-only HTTPRoute (Bearer API key; bypasses Authentik ForwardAuth)
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -396,6 +415,15 @@ spec:
         - path:
             type: PathPrefix
             value: /v1beta
+        - path:
+            type: PathPrefix
+            value: /openai/v1
+        - path:
+            type: PathPrefix
+            value: /backend-api/codex
+        - path:
+            type: Exact
+            value: /healthz
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -432,7 +460,7 @@ spec:
           namespace: identity
           port: 80
 ---
-# Management UI & API route (gated by SecurityPolicy/cliproxy-authentik-forwardauth)
+# EasyCLIProxyAPI WebUI route (gated by SecurityPolicy/cliproxy-authentik-forwardauth)
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
