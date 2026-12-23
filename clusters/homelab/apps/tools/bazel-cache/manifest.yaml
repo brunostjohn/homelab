@@ -1,4 +1,4 @@
-# Buildbarn Bazel Cache Workloads (frontend LB 10.0.30.22:8980, scheduler, storage-local 80Gi, linux-worker)
+# Buildbarn Bazel Remote Cache + Remote Execution (frontend LB 10.0.30.22:8980, scheduler LB 10.0.30.25:8983, KEDA 1->8 workers, bb-portal at bazel.zefirsroyal.cloud)
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -92,6 +92,8 @@ kind: Service
 metadata:
   name: bazel-frontend-diagnostics
   namespace: tools
+  labels:
+    app.kubernetes.io/part-of: bazel-cache
 spec:
   selector:
     app.kubernetes.io/name: bazel-frontend
@@ -139,6 +141,8 @@ spec:
               containerPort: 8982
             - name: worker
               containerPort: 8983
+            - name: state
+              containerPort: 8984
             - name: cluster-worker
               containerPort: 8985
             - name: diagnostics
@@ -174,6 +178,8 @@ kind: Service
 metadata:
   name: bazel-scheduler
   namespace: tools
+  labels:
+    app.kubernetes.io/part-of: bazel-cache
 spec:
   selector:
     app.kubernetes.io/name: bazel-scheduler
@@ -181,6 +187,9 @@ spec:
     - name: client
       port: 8982
       targetPort: client
+    - name: state
+      port: 8984
+      targetPort: state
     - name: cluster-worker
       port: 8985
       targetPort: cluster-worker
@@ -312,6 +321,8 @@ kind: Service
 metadata:
   name: bazel-storage
   namespace: tools
+  labels:
+    app.kubernetes.io/part-of: bazel-cache
 spec:
   clusterIP: None
   selector:
@@ -333,7 +344,7 @@ metadata:
     app.kubernetes.io/name: bazel-linux-worker
     app.kubernetes.io/part-of: bazel-cache
 spec:
-  replicas: 2
+  # Replica count managed by KEDA ScaledObject/bazel-linux-worker-autoscaler (min 1 -> max 8)
   selector:
     matchLabels:
       app.kubernetes.io/name: bazel-linux-worker
@@ -343,6 +354,7 @@ spec:
         app.kubernetes.io/name: bazel-linux-worker
         app.kubernetes.io/part-of: bazel-cache
     spec:
+      priorityClassName: homelab-batch
       automountServiceAccountToken: false
       enableServiceLinks: false
       terminationGracePeriodSeconds: 60
@@ -400,7 +412,7 @@ spec:
               cpu: 250m
               memory: 512Mi
             limits:
-              memory: 8Gi
+              memory: 10Gi
           securityContext:
             runAsUser: 65534
             allowPrivilegeEscalation: false
@@ -421,7 +433,220 @@ spec:
             name: bazel-cache-linux-worker
         - name: worker
           emptyDir:
-            sizeLimit: 24Gi
+            sizeLimit: 32Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bazel-linux-worker-diagnostics
+  namespace: tools
+  labels:
+    app.kubernetes.io/part-of: bazel-cache
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: bazel-linux-worker
+  ports:
+    - name: diagnostics
+      port: 9980
+      targetPort: diagnostics
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bazel-portal
+  namespace: tools
+  labels:
+    app.kubernetes.io/name: bazel-portal
+    app.kubernetes.io/part-of: bazel-cache
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bazel-portal
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: bazel-portal
+        app.kubernetes.io/part-of: bazel-cache
+    spec:
+      hostUsers: false
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: portal
+          image: ghcr.io/buildbarn/bb-portal:20261102T100250Z-a4bd618@sha256:3909227c87369b75290391347bc481e9a21b31c034110a73dee71d3b5139e0ce
+          args: ["/config/portal.jsonnet"]
+          ports:
+            - name: http
+              containerPort: 8081
+            - name: diagnostics
+              containerPort: 9980
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          readinessProbe:
+            httpGet: {path: /-/healthy, port: diagnostics}
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: {path: /-/healthy, port: diagnostics}
+            timeoutSeconds: 5
+            failureThreshold: 6
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: bazel-cache-config
+            items:
+              - {key: portal.jsonnet, path: portal.jsonnet}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bazel-portal
+  namespace: tools
+  labels:
+    app.kubernetes.io/part-of: bazel-cache
+spec:
+  selector:
+    app.kubernetes.io/name: bazel-portal
+  ports:
+    - name: http
+      port: 8081
+      targetPort: http
+    - name: diagnostics
+      port: 9980
+      targetPort: diagnostics
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: bazel-portal
+  namespace: tools
+spec:
+  parentRefs:
+    - name: internal-gateway
+      namespace: networking
+      sectionName: https-zefirsroyal
+  hostnames:
+    - "bazel.zefirsroyal.cloud"
+  rules:
+    - backendRefs:
+        - name: bazel-portal
+          port: 8081
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: bazel-cache
+  namespace: tools
+  labels:
+    release: monitoring
+    app.kubernetes.io/part-of: bazel-cache
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/part-of: bazel-cache
+  endpoints:
+    - port: diagnostics
+      path: /metrics
+      interval: 15s
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: bazel-linux-worker-autoscaler
+  namespace: tools
+  labels:
+    app.kubernetes.io/part-of: bazel-cache
+spec:
+  scaleTargetRef:
+    name: bazel-linux-worker
+  pollingInterval: 10
+  cooldownPeriod: 300
+  minReplicaCount: 1
+  maxReplicaCount: 8
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleUp:
+          stabilizationWindowSeconds: 0
+          policies:
+            - type: Pods
+              value: 4
+              periodSeconds: 15
+        scaleDown:
+          stabilizationWindowSeconds: 300
+          policies:
+            - type: Pods
+              value: 1
+              periodSeconds: 60
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://monitoring-kube-prometheus-prometheus.monitoring.svc.cluster.local:9090
+        metricName: buildbarn_active_tasks
+        query: clamp_min((sum(buildbarn_builder_in_memory_build_queue_tasks_scheduled_total{namespace="tools"}) - sum(buildbarn_builder_in_memory_build_queue_tasks_completed_duration_seconds_count{namespace="tools"})) or vector(0), 0)
+        threshold: "4"
+    - type: prometheus
+      metadata:
+        serverAddress: http://monitoring-kube-prometheus-prometheus.monitoring.svc.cluster.local:9090
+        metricName: buildbarn_worker_cpu_cores
+        query: sum(rate(container_cpu_usage_seconds_total{namespace="tools",pod=~"bazel-linux-worker-.*",container="runner"}[1m])) or vector(0)
+        threshold: "3"
+    - type: prometheus
+      metadata:
+        serverAddress: http://monitoring-kube-prometheus-prometheus.monitoring.svc.cluster.local:9090
+        metricName: buildbarn_worker_memory_gib
+        query: (sum(container_memory_working_set_bytes{namespace="tools",pod=~"bazel-linux-worker-.*",container="runner"}) / 1073741824) or vector(0)
+        threshold: "4"
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: bazel-cache-alerts
+  namespace: tools
+  labels:
+    release: monitoring
+    app.kubernetes.io/part-of: bazel-cache
+spec:
+  groups:
+    - name: buildbarn
+      rules:
+        - alert: BuildbarnStorageHighUsage
+          expr: (kubelet_volume_stats_used_bytes{namespace="tools",persistentvolumeclaim="data-bazel-storage-local-0"} / kubelet_volume_stats_capacity_bytes{namespace="tools",persistentvolumeclaim="data-bazel-storage-local-0"}) > 0.90
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Buildbarn local CAS/AC PVC is over 90% full"
+            description: "PVC data-bazel-storage-local-0 on node {{ $labels.node }} is at {{ $value | humanizePercentage }}."
+        - alert: BuildbarnSchedulerDown
+          expr: absent(up{namespace="tools",service="bazel-scheduler"} == 1)
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Buildbarn scheduler metrics target is down"
+            description: "Prometheus cannot scrape bazel-scheduler diagnostics in namespace tools."
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
@@ -438,6 +663,13 @@ spec:
             app.kubernetes.io/part-of: bazel-cache
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: monitoring
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: networking
+      toPorts:
+        - ports:
+            - port: "8081"
+              protocol: TCP
     - fromEntities:
         - world
         - remote-node

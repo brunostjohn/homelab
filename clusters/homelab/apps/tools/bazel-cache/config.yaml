@@ -96,6 +96,7 @@ data:
     local storage = { "grpc": { "client": { "address": "bazel-storage-local-0.bazel-storage.tools:8981" }, "enableCompression": true } };
     {
       "clientGrpcServers": [{ "listenAddresses": [":8982"], "authenticationPolicy": { "allow": {} } }],
+      "buildQueueStateGrpcServers": [{ "listenAddresses": [":8984"], "authenticationPolicy": { "allow": {} } }],
       "workerGrpcServers": [{
         "listenAddresses": [":8983"],
         "keepaliveParameters": {
@@ -150,7 +151,53 @@ data:
           "initialSizeClassAnalyzer": { "defaultExecutionTimeout": "1800s", "maximumExecutionTimeout": "7200s" }
         }
       },
-      "platformQueueWithNoWorkersTimeout": "120s"
+      "platformQueueWithNoWorkersTimeout": "300s"
+    }
+  portal.jsonnet: |
+    local storage = { "grpc": { "client": { "address": "bazel-storage-local-0.bazel-storage.tools:8981" }, "enableCompression": true } };
+    {
+      "httpServers": [{
+        "listenAddresses": [":8081"],
+        "authenticationPolicy": { "allow": {} }
+      }],
+      "maximumMessageSizeBytes": 16 * 1024 * 1024,
+      "global": {
+        "diagnosticsHttpServer": {
+          "httpServers": [{ "listenAddresses": [":9980"], "authenticationPolicy": { "allow": {} } }],
+          "enablePrometheus": true
+        }
+      },
+      "contentAddressableStorageServer": {
+        "contentAddressableStorage": {
+          "chunkStorage": storage,
+          "chunkMappingStorage": { "chunkMappingValidating": { "backend": storage } },
+          "cdcParameterCache": { "cacheSize": 1000, "cacheDuration": "60s", "cacheReplacementPolicy": "LEAST_RECENTLY_USED" }
+        },
+        "readAuthorizer": { "allow": {} }
+      },
+      "actionCache": {
+        "backend": storage,
+        "readAuthorizer": { "allow": {} }
+      },
+      "blobstoreServiceConfiguration": {},
+      "schedulerServiceConfiguration": {
+        "buildQueueStateClient": {
+          "address": "bazel-scheduler.tools:8984"
+        },
+        "killOperationsAuthorizer": { "allow": {} },
+        "listOperationsPageSize": 500,
+        "readAuthorizer": { "allow": {} }
+      },
+      "frontendServiceConfiguration": {
+        "frontendSource": { "embedded": {} },
+        "frontendConfig": {
+          "companyName": "Zefir's Homelab",
+          "featureFlags": {
+            "browser": {},
+            "scheduler": {}
+          }
+        }
+      }
     }
 ---
 apiVersion: v1
@@ -266,8 +313,8 @@ data:
         "native": {
           "buildDirectoryPath": "/worker/build",
           "cacheDirectoryPath": "/worker/cache",
-          "maximumCacheFileCount": 400000,
-          "maximumCacheSizeBytes": 16 * 1024 * 1024 * 1024,
+          "maximumCacheFileCount": 600000,
+          "maximumCacheSizeBytes": 24 * 1024 * 1024 * 1024,
           "cacheReplacementPolicy": "LEAST_RECENTLY_USED"
         },
         "runners": [{

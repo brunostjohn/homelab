@@ -1,0 +1,254 @@
+# CLIProxyAPI + Built-in Management Center Web UI (cliproxy.zefirsroyal.cloud, piraeus-ha 1Gi, LAN/Tailscale-only)
+# Secrets live off-repo in K8s Secret/cliproxy-secrets (CLIPROXY_API_KEY, CLIPROXY_MANAGEMENT_KEY).
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: cliproxy-data
+  namespace: ai
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: piraeus-ha
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cliproxy-config-template
+  namespace: ai
+data:
+  config.yaml: |
+    config-version: 8
+
+    server:
+      host: ""
+      port: 8317
+      shutdown-timeout: 15
+      response-compression:
+        enabled: true
+        min-bytes: 1024
+      trusted-proxies:
+        - "10.244.0.0/16"
+      kv-store:
+        disabled: false
+        sync-mode: "batch"
+
+    management:
+      allow-remote: true
+      secret-key: "__CLIPROXY_MANAGEMENT_KEY__"
+      disable-control-panel: false
+      panel-github-repository: "https://github.com/router-for-me/Cli-Proxy-API-Management-Center"
+
+    access:
+      api-keys:
+        - "__CLIPROXY_API_KEY__"
+
+    routing:
+      strategy: "round-robin"
+
+    requests:
+      request-retry: 3
+      max-retry-interval: 30
+
+    oauth:
+      auth-dir: "/data/auths"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cliproxy
+  namespace: ai
+  labels:
+    app.kubernetes.io/name: cliproxy
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: cliproxy
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: cliproxy
+    spec:
+      hostUsers: false
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      nodeSelector:
+        homelab.zefirsroyal.cloud/storage-piraeus: "true"
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: bootstrap-config
+          image: docker.io/library/busybox:1.38.0@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
+          command:
+            - sh
+            - -eu
+            - -c
+            - |
+              mkdir -p /data/auths /data/static /data/logs /data/plugins
+              if [ ! -f /data/config.yaml ]; then
+                sed \
+                  -e "s|__CLIPROXY_API_KEY__|${CLIPROXY_API_KEY}|g" \
+                  -e "s|__CLIPROXY_MANAGEMENT_KEY__|${CLIPROXY_MANAGEMENT_KEY}|g" \
+                  /template/config.yaml > /data/config.yaml
+                chmod 0600 /data/config.yaml
+              fi
+          envFrom:
+            - secretRef:
+                name: cliproxy-secrets
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: config-template
+              mountPath: /template
+              readOnly: true
+      containers:
+        - name: cliproxy
+          image: docker.io/eceasy/cli-proxy-api:v8.1.37@sha256:d071d69cdb0d59431d70557c028dafd67880b8749c033f3a95d999af8108975f
+          args:
+            - --config
+            - /data/config.yaml
+          ports:
+            - name: http
+              containerPort: 8317
+          env:
+            - name: WRITABLE_PATH
+              value: "/data"
+            - name: HOME
+              value: "/data"
+            - name: TZ
+              value: "Europe/Dublin"
+          readinessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: "2"
+              memory: 1Gi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: data
+              mountPath: /CLIProxyAPI/static
+              subPath: static
+            - name: data
+              mountPath: /CLIProxyAPI/logs
+              subPath: logs
+            - name: data
+              mountPath: /CLIProxyAPI/plugins
+              subPath: plugins
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: cliproxy-data
+        - name: config-template
+          configMap:
+            name: cliproxy-config-template
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cliproxy
+  namespace: ai
+spec:
+  selector:
+    app.kubernetes.io/name: cliproxy
+  ports:
+    - name: http
+      port: 8317
+      targetPort: http
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: cliproxy
+  namespace: ai
+spec:
+  parentRefs:
+    - name: internal-gateway
+      namespace: networking
+      sectionName: https-zefirsroyal
+  hostnames:
+    - "cliproxy.zefirsroyal.cloud"
+  rules:
+    - backendRefs:
+        - name: cliproxy
+          port: 8317
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: cliproxy-zero-trust
+  namespace: ai
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: cliproxy
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: networking
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: ai
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: rakazo
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: tools
+      toPorts:
+        - ports:
+            - port: "8317"
+              protocol: TCP
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEntities:
+        - world
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
