@@ -161,6 +161,8 @@ kind: Deployment
 metadata:
   name: cliproxy
   namespace: ai
+  annotations:
+    reloader.stakater.com/auto: "true"
   labels:
     app.kubernetes.io/name: cliproxy
 spec:
