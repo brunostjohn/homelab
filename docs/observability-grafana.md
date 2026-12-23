@@ -136,6 +136,9 @@ Defined in `clusters/homelab/infrastructure/17-monitoring/alert-rules.yaml` and 
 | `Watchdog` (heartbeat) | Every 5 min | Healthchecks.io (alerts if Prometheus/Alertmanager dies) |
 | `HomelabSmartHomeDown` | Home Assistant / Z2M 0 pods for 2m | Discord `#homelab-critical` |
 | `HomelabMqttClusterDegraded` | EMQX 3-node cluster <2/3 ready for 2m | Discord `#homelab-critical` |
+| `HomelabZigbeeBridgeOffline` | Zigbee2MQTT radio/bridge offline or metrics absent >2m | Discord `#homelab-critical` |
+| `HomelabZigbeePermitJoinOpen` | Zigbee pairing left open >30m | Discord `#homelab-ops` |
+| `HomelabZigbeeBackupStale` | Nightly Z2M S3 backup >36h stale | Discord `#homelab-ops` |
 | `HomelabIdentityDown` | Authentik / Vaultwarden 0 pods for 2m | Discord `#homelab-critical` |
 | `HomelabTetragonRuntimeEvent` | Any Tetragon policy hit in 5m | Discord `#homelab-critical` |
 | `HomelabHubblePolicyDropSpike` | `POLICY_DENIED` > 1/sec for 2m | Discord `#homelab-critical` |
