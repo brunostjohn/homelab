@@ -310,6 +310,35 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       initContainers:
+        - name: wait-for-emqx
+          image: docker.io/library/python:3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b
+          command:
+            - python
+            - -c
+            - |
+              import socket, time
+              for i in range(60):
+                  try:
+                      with socket.create_connection(("emqx.smarthome.svc.cluster.local", 1883), timeout=2):
+                          print(f"wait-for-emqx: broker ready after {i*2}s", flush=True)
+                          raise SystemExit(0)
+                  except OSError:
+                      time.sleep(2)
+              print("wait-for-emqx: timed out after 120s, continuing startup", flush=True)
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
         - name: prepare-secrets-yaml
           image: docker.io/suzukishunsuke/alpine-envsubst:0.1.0
           command:
