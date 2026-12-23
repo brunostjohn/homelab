@@ -1,0 +1,18 @@
+[Unit]
+Description=Devin Outposts Worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h
+Environment="PATH=%h/.local/bin:%h/.capy/bin:%h/.cargo/bin:%h/.bun/bin:/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin"
+Environment="OPENAI_BASE_URL=https://cliproxy.zefirsroyal.cloud/v1"
+Environment="ANTHROPIC_BASE_URL=https://cliproxy.zefirsroyal.cloud"
+EnvironmentFile=-%h/.config/devin/worker.env
+ExecStart=/home/bruno/.local/bin/devin worker start --outpost=${DEVIN_OUTPOST_ID}
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

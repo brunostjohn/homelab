@@ -89,3 +89,7 @@ postgresql:
   enabled: false
 redis:
   enabled: false
+
+blueprints:
+  configMaps:
+    - authentik-blueprint-cliproxy

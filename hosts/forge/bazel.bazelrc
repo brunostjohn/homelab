@@ -1,0 +1,16 @@
+# Homelab Buildbarn Remote Cache & Remote Execution (10.0.30.22:8980)
+# Portal UI: https://bazel.zefirsroyal.cloud
+# Place your minted Buildbarn JWT header in ~/.config/bazel/auth.bazelrc:
+#   common:remote --remote_header=Authorization=Bearer <jwt>
+#   common:remote-cache --remote_header=Authorization=Bearer <jwt>
+build:remote --remote_cache=grpc://10.0.30.22:8980
+build:remote --remote_executor=grpc://10.0.30.22:8980
+build:remote --remote_cache_compression
+build:remote --remote_upload_local_results=true
+build:remote --remote_download_toplevel
+build:remote --jobs=48
+build:remote-cache --remote_cache=grpc://10.0.30.22:8980
+build:remote-cache --remote_cache_compression
+build:remote-cache --remote_upload_local_results=true
+try-import %workspace%/.bazelrc.local
+try-import /home/bruno/.config/bazel/auth.bazelrc

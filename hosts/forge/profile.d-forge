@@ -1,0 +1,3 @@
+export PATH="$HOME/.capy/bin:$HOME/.local/bin:$HOME/.cargo/bin:$HOME/.bun/bin:/usr/local/go/bin:$HOME/go/bin:$PATH"
+export OPENAI_BASE_URL="https://cliproxy.zefirsroyal.cloud/v1"
+export ANTHROPIC_BASE_URL="https://cliproxy.zefirsroyal.cloud"
