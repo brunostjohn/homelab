@@ -1,0 +1,12 @@
+---
+- name: Reload systemd and restart pve timers
+  ansible.builtin.systemd:
+    name: homelab-pve-metrics.timer
+    daemon_reload: true
+    state: restarted
+
+- name: Reload systemd and restart smart timer
+  ansible.builtin.systemd:
+    name: homelab-truenas-smart.timer
+    daemon_reload: true
+    state: restarted

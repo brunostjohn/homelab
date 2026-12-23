@@ -1,0 +1,91 @@
+---
+- name: Ensure Prometheus node_exporter textfile directory exists
+  ansible.builtin.file:
+    path: /var/lib/prometheus/node-exporter
+    state: directory
+    mode: "0755"
+
+- name: Deploy homelab-pve-metrics.sh (host reboot + TrueNAS ZFS pool health & errors)
+  ansible.builtin.template:
+    src: homelab-pve-metrics.sh.j2
+    dest: /usr/local/sbin/homelab-pve-metrics.sh
+    mode: "0755"
+
+- name: Deploy homelab-pve-metrics systemd service and 60s timer
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ item.name }}"
+    mode: "0644"
+    content: "{{ item.content }}"
+  loop:
+    - name: homelab-pve-metrics.service
+      content: |
+        [Unit]
+        Description=Export Proxmox reboot state and TrueNAS ZFS pool metrics
+
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/local/sbin/homelab-pve-metrics.sh
+    - name: homelab-pve-metrics.timer
+      content: |
+        [Unit]
+        Description=Run homelab-pve-metrics every 60 seconds
+
+        [Timer]
+        OnBootSec=30s
+        OnUnitActiveSec=60s
+        AccuracySec=5s
+
+        [Install]
+        WantedBy=timers.target
+  notify: Reload systemd and restart pve timers
+
+- name: Enable homelab-pve-metrics.timer
+  ansible.builtin.systemd:
+    name: homelab-pve-metrics.timer
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Deploy TrueNAS zero-noise physical HDD SMART exporter (only on hosts running TrueNAS)
+  when: truenas_vmid is defined
+  block:
+    - name: Deploy homelab-truenas-smart.sh
+      ansible.builtin.template:
+        src: homelab-truenas-smart.sh.j2
+        dest: /usr/local/sbin/homelab-truenas-smart.sh
+        mode: "0755"
+
+    - name: Deploy homelab-truenas-smart systemd service and 5m timer
+      ansible.builtin.copy:
+        dest: "/etc/systemd/system/{{ item.name }}"
+        mode: "0644"
+        content: "{{ item.content }}"
+      loop:
+        - name: homelab-truenas-smart.service
+          content: |
+            [Unit]
+            Description=Export TrueNAS physical disk SMART telemetry (zero-noise, skips QEMU virtual disks)
+
+            [Service]
+            Type=oneshot
+            ExecStart=/usr/local/sbin/homelab-truenas-smart.sh
+        - name: homelab-truenas-smart.timer
+          content: |
+            [Unit]
+            Description=Run homelab-truenas-smart every 5 minutes
+
+            [Timer]
+            OnBootSec=60s
+            OnUnitActiveSec=5min
+            AccuracySec=15s
+
+            [Install]
+            WantedBy=timers.target
+      notify: Reload systemd and restart smart timer
+
+    - name: Enable homelab-truenas-smart.timer
+      ansible.builtin.systemd:
+        name: homelab-truenas-smart.timer
+        enabled: true
+        state: started
+        daemon_reload: true

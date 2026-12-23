@@ -67,6 +67,34 @@ spec:
             severity: critical
           annotations:
             summary: "TrueNAS ZFS pool {{ $labels.host }}/{{ $labels.pool }} is {{ $labels.state }}!"
+        - alert: HomelabTrueNASPoolIOErrors
+          expr: sum by (host, pool, type) (truenas_zpool_errors) > 0
+          for: 15m
+          labels:
+            severity: critical
+          annotations:
+            summary: "TrueNAS ZFS pool {{ $labels.host }}/{{ $labels.pool }} has {{ $value }} {{ $labels.type }} errors!"
+        - alert: HomelabTrueNASDiskSmartFailed
+          expr: truenas_disk_smart_healthy == 0
+          for: 15m
+          labels:
+            severity: critical
+          annotations:
+            summary: "TrueNAS disk {{ $labels.host }} /dev/{{ $labels.disk }} ({{ $labels.model }} S/N {{ $labels.serial }}) FAILED SMART health!"
+        - alert: HomelabTrueNASDiskFailingSectors
+          expr: (truenas_disk_pending_sectors >= 5) or (truenas_disk_uncorrectable_sectors >= 5) or (truenas_disk_reallocated_sectors >= 10)
+          for: 6h
+          labels:
+            severity: warning
+          annotations:
+            summary: "TrueNAS disk {{ $labels.host }} /dev/{{ $labels.disk }} ({{ $labels.model }} S/N {{ $labels.serial }}) has sustained failing sectors ({{ $value }}) — schedule replacement!"
+        - alert: HomelabTrueNASDiskOvertemp
+          expr: truenas_disk_temperature_celsius >= 55
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "TrueNAS disk {{ $labels.host }} /dev/{{ $labels.disk }} ({{ $labels.model }}) running hot at {{ $value }}°C!"
         - alert: HomelabTrueNASOffline
           expr: homelab_nas_up == 0
           for: 1m

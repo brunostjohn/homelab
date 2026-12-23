@@ -8,6 +8,12 @@
   roles:
     - unattended_upgrades
 
+- name: Proxmox VE hypervisors (reboot status + TrueNAS ZFS & zero-noise SMART metrics)
+  hosts: proxmox
+  become: true
+  roles:
+    - proxmox_monitoring
+
 - name: Liferaft HA Raspberry Pis (Blocky DNS, Gatus, UPS, Komodo Periphery)
   hosts: liferaft
   become: true

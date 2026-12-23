@@ -21,10 +21,14 @@ all:
       hosts:
         s1:
           ansible_host: 10.0.0.11
+          truenas_vmid: 100
+          truenas_label: s1.truenas
         s2:
           ansible_host: 10.0.0.12
         s3:
           ansible_host: 10.0.0.13
+          truenas_vmid: 106
+          truenas_label: s3.truenas
 
     liferaft:
       vars:

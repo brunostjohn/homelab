@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /var/lib/prometheus/node-exporter
+OUT="/var/lib/prometheus/node-exporter/homelab_pve.prom"
+TMP="${OUT}.tmp.$$"
+
+RUN_K="$(uname -r)"
+LATEST_K="$(ls -1 /boot/vmlinuz-* 2>/dev/null | sed 's|/boot/vmlinuz-||' | sort -V | tail -n1)"
+REBOOT=0
+if [ -f /var/run/reboot-required ] || [ "$RUN_K" != "$LATEST_K" ]; then
+  REBOOT=1
+fi
+
+{
+  echo "# HELP proxmox_host_reboot_required 1 if Proxmox host has a newer kernel or reboot-required flag"
+  echo "# TYPE proxmox_host_reboot_required gauge"
+  echo "proxmox_host_reboot_required $REBOOT"
+{% if truenas_vmid is defined %}
+  echo "# HELP truenas_zpool_health ZFS pool health (1=ONLINE, 0=DEGRADED/FAULTED/OFFLINE)"
+  echo "# TYPE truenas_zpool_health gauge"
+  echo "# HELP truenas_zpool_capacity_ratio ZFS pool allocated/size ratio (0..1)"
+  echo "# TYPE truenas_zpool_capacity_ratio gauge"
+  echo "# HELP truenas_zpool_free_bytes ZFS pool free bytes"
+  echo "# TYPE truenas_zpool_free_bytes gauge"
+  echo "# HELP truenas_zpool_errors ZFS pool total device READ/WRITE/CKSUM errors"
+  echo "# TYPE truenas_zpool_errors gauge"
+  if qm status {{ truenas_vmid }} 2>/dev/null | grep -q running; then
+    qm guest exec {{ truenas_vmid }} --timeout 20 -- python3 -c '{% raw %}
+import subprocess, sys
+host = sys.argv[1]
+r = subprocess.run(["zpool", "list", "-Hp", "-o", "name,size,alloc,free,health"], capture_output=True, text=True)
+for line in r.stdout.splitlines():
+    parts = line.split("\t")
+    if len(parts) < 5: continue
+    pool, size, alloc, free, health = parts[:5]
+    h = 1 if health == "ONLINE" else 0
+    s, a = float(size or 0), float(alloc or 0)
+    cap = (a / s) if s > 0 else 0.0
+    print(f"truenas_zpool_health{{host=\"{host}\",pool=\"{pool}\",state=\"{health}\"}} {h}")
+    print(f"truenas_zpool_capacity_ratio{{host=\"{host}\",pool=\"{pool}\"}} {cap:.4f}")
+    print(f"truenas_zpool_free_bytes{{host=\"{host}\",pool=\"{pool}\"}} {free}")
+    st = subprocess.run(["zpool", "status", "-p", pool], capture_output=True, text=True).stdout
+    r_err = w_err = c_err = 0
+    in_cfg = False
+    for sl in st.splitlines():
+        if sl.strip().startswith("NAME"): in_cfg = True; continue
+        if not in_cfg: continue
+        if sl.strip().startswith("errors:"): break
+        cols = sl.split()
+        if len(cols) >= 5 and cols[1] in ("ONLINE","DEGRADED","FAULTED","OFFLINE","REMOVED","UNAVAIL") and cols[0] != pool and not cols[0].startswith(("raidz","mirror","spare","log","cache","special")):
+            try:
+                r_err += int(cols[2]); w_err += int(cols[3]); c_err += int(cols[4])
+            except ValueError:
+                pass
+    print(f"truenas_zpool_errors{{host=\"{host}\",pool=\"{pool}\",type=\"read\"}} {r_err}")
+    print(f"truenas_zpool_errors{{host=\"{host}\",pool=\"{pool}\",type=\"write\"}} {w_err}")
+    print(f"truenas_zpool_errors{{host=\"{host}\",pool=\"{pool}\",type=\"cksum\"}} {c_err}")
+{% endraw %}' "{{ truenas_label }}" 2>/dev/null | jq -r '."out-data" // empty'
+  fi
+{% endif %}
+} > "$TMP"
+mv "$TMP" "$OUT"
