@@ -188,6 +188,20 @@ spec:
           selector:
             matchLabels:
               expose-public: "true"
+    - name: https-ha-hooks
+      protocol: HTTPS
+      port: 443
+      hostname: "hooks.zefirsroyal.cloud"
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: ha-hooks-public-tls
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              expose-public: "true"
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute

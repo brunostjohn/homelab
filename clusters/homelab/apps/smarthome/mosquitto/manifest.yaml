@@ -1,4 +1,58 @@
-# Mosquitto MQTT Broker (Tier-1 Critical, rootless UID 1883, readOnlyRootFilesystem, LAN LoadBalancer 10.0.30.41:1883)
+# Mosquitto MQTT Broker (Tier-1 Critical, rootless UID 1883, readOnlyRootFilesystem, piraeus-ha 1Gi persistence, auth + per-user ACLs, LAN LoadBalancer 10.0.30.21:1883)
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mosquitto-data
+  namespace: smarthome
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: piraeus-ha
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mosquitto-config
+  namespace: smarthome
+data:
+  mosquitto.conf: |
+    listener 1883 0.0.0.0
+    allow_anonymous false
+    password_file /mosquitto/data/passwd
+    acl_file /mosquitto/config/acl.conf
+
+    persistence true
+    persistence_location /mosquitto/data/
+    autosave_interval 300
+    autosave_on_changes true
+    max_queued_messages 10000
+    message_size_limit 10485760
+
+    log_dest stdout
+    log_type error
+    log_type warning
+    log_type notice
+    connection_messages true
+  acl.conf: |
+    # Home Assistant: full broker access for MQTT discovery & control
+    user homeassistant
+    topic readwrite #
+
+    # Zigbee2MQTT: strictly scoped to zigbee2mqtt/# and HA discovery/status
+    user zigbee2mqtt
+    topic readwrite zigbee2mqtt/#
+    topic readwrite homeassistant/#
+
+    # LAN/IoT devices (AWTRIX, desktop media player): CANNOT touch zigbee2mqtt/#
+    user iot
+    topic readwrite awtrix_#
+    topic readwrite lnxlink/#
+    topic readwrite homeassistant/#
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -7,6 +61,8 @@ metadata:
   namespace: smarthome
   labels:
     app.kubernetes.io/name: mosquitto
+  annotations:
+    reloader.stakater.com/auto: "true"
 spec:
   replicas: 1
   strategy:
@@ -21,16 +77,42 @@ spec:
     spec:
       automountServiceAccountToken: false
       priorityClassName: homelab-critical
+      terminationGracePeriodSeconds: 30
+      nodeSelector:
+        homelab.zefirsroyal.cloud/storage-piraeus: "true"
       securityContext:
         runAsNonRoot: true
         runAsUser: 1883
         runAsGroup: 1883
+        fsGroup: 1883
+        fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
+      initContainers:
+        - name: ensure-passwd-file
+          image: docker.io/eclipse-mosquitto:2.0.23
+          command:
+            - /bin/sh
+            - -ec
+            - "if [ ! -f /mosquitto/data/passwd ]; then touch /mosquitto/data/passwd && chmod 0600 /mosquitto/data/passwd; fi"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 32Mi
+          volumeMounts:
+            - name: data
+              mountPath: /mosquitto/data
       containers:
         - name: mosquitto
           image: docker.io/eclipse-mosquitto:2.0.23
-          command: ["mosquitto", "-c", "/mosquitto-no-auth.conf"]
+          command: ["mosquitto", "-c", "/mosquitto/config/mosquitto.conf"]
           ports:
             - name: mqtt
               containerPort: 1883
@@ -55,14 +137,20 @@ spec:
               cpu: "1"
               memory: 512Mi
           volumeMounts:
+            - name: config
+              mountPath: /mosquitto/config
+              readOnly: true
             - name: data
               mountPath: /mosquitto/data
             - name: log
               mountPath: /mosquitto/log
       volumes:
+        - name: config
+          configMap:
+            name: mosquitto-config
         - name: data
-          emptyDir:
-            sizeLimit: 128Mi
+          persistentVolumeClaim:
+            claimName: mosquitto-data
         - name: log
           emptyDir:
             sizeLimit: 64Mi
@@ -73,7 +161,7 @@ metadata:
   name: mosquitto
   namespace: smarthome
   annotations:
-    io.cilium/lb-ipam-ips: "10.0.30.41"
+    io.cilium/lb-ipam-ips: "10.0.30.21"
 spec:
   type: LoadBalancer
   selector:
@@ -101,7 +189,8 @@ spec:
             - port: "1883"
               protocol: TCP
     - fromCIDR:
-        - 10.0.0.0/8
+        - 10.3.0.0/16
+        - 10.4.0.0/16
       toPorts:
         - ports:
             - port: "1883"

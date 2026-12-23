@@ -57,6 +57,7 @@ customDNS:
     # Explicit public DMZ subdomains resolved directly on LAN/Tailnet (no hairpin!)
     i.zefirsroyal.cloud: 10.50.0.10
     go.zefirsroyal.cloud: 10.50.0.10
+    hooks.zefirsroyal.cloud: 10.50.0.10
     mc.zefirsroyal.cloud: 10.50.0.20
     cubes.zefirsroyal.cloud: 10.50.0.20
     palworld.zefirsroyal.cloud: 10.50.0.21

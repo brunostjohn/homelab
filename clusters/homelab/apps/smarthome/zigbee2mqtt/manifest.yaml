@@ -35,6 +35,7 @@ spec:
     spec:
       automountServiceAccountToken: false
       priorityClassName: homelab-critical
+      terminationGracePeriodSeconds: 30
       securityContext:
         fsGroup: 20
         supplementalGroups: [20]
@@ -55,18 +56,31 @@ spec:
               value: zstack
             - name: ZIGBEE2MQTT_CONFIG_MQTT_SERVER
               value: mqtt://mosquitto.smarthome.svc.cluster.local:1883
+            - name: ZIGBEE2MQTT_CONFIG_PERMIT_JOIN
+              value: "false"
+          startupProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 30
           readinessProbe:
             httpGet:
               path: /
               port: http
             initialDelaySeconds: 15
             periodSeconds: 15
+            timeoutSeconds: 5
           livenessProbe:
             httpGet:
               path: /
               port: http
-            initialDelaySeconds: 30
+            initialDelaySeconds: 60
             periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:

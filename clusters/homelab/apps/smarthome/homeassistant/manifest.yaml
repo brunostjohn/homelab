@@ -102,6 +102,31 @@ data:
     logger:
       default: info
 
+    # Declarative HomeKit Bridge — strict whitelist (~35 entities << 150 HAP limit)
+    # Prevents random 150-accessory overflow on HA reboot that wiped Apple Home rooms/names.
+    homekit:
+      - name: "Home Assistant Bridge"
+        port: 21063
+        advertise_ip: "10.0.30.42"
+        filter:
+          include_domains:
+            - light
+            - cover
+            - climate
+            - fan
+            - vacuum
+            - lock
+          exclude_entities:
+            - light.living_room_ap_led
+            - light.hall_ap_led
+            - light.ups_2u_led
+            - light.awtrix_676570_indicator_1
+            - light.awtrix_676570_indicator_2
+            - light.awtrix_676570_indicator_3
+            - light.awtrix_ae845c_indicator_1
+            - light.awtrix_ae845c_indicator_2
+            - light.awtrix_ae845c_indicator_3
+
     rest_command:
       zefir_words_wordonly:
         url: !secret zefir_words_wordonly_discord_webhook_url
@@ -160,6 +185,100 @@ data:
             "avatar_url": "https://i.ibb.co/Q33TNh2n/cat.jpg"
           }
 ---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hap-mdns-sidecar
+  namespace: smarthome
+data:
+  sidecar.py: |
+    import hashlib, os, select, socket, struct, time
+
+    MCAST_GRP = "224.0.0.251"
+    MCAST_PORT = 5353
+    RELAY_HOST = os.environ["RELAY_HOST"]
+    RELAY_PORT = int(os.environ.get("RELAY_PORT", "5354"))
+    LOCAL_IP = os.environ["POD_IP"]
+    HAP_VIP_BYTES = socket.inet_aton(os.environ.get("HAP_VIP", "10.0.30.42"))
+
+    def is_hap_response(pkt: bytes) -> bool:
+        if len(pkt) < 12 or (pkt[2] & 0x80) == 0:
+            return False
+        low = pkt.lower()
+        return (b"_hap" in low) or (HAP_VIP_BYTES in pkt) or (b"home assistant" in low)
+
+    mcast = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+    mcast.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    mcast.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+    mcast.bind(("", MCAST_PORT))
+    mcast.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP,
+                     socket.inet_aton(MCAST_GRP) + socket.inet_aton(LOCAL_IP))
+    mcast.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(LOCAL_IP))
+    mcast.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
+    mcast.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_LOOP, 1)
+
+    relay = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+    relay.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    relay.bind(("0.0.0.0", RELAY_PORT))
+
+    qsock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+    qsock.bind((LOCAL_IP, 0))
+    qsock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(LOCAL_IP))
+    qsock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
+    qsock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_LOOP, 1)
+
+    seen = {}
+    peer_ip = None
+    last_resolve = 0.0
+
+    def get_peer():
+        nonlocal peer_ip, last_resolve
+        now = time.monotonic()
+        if peer_ip is None or (now - last_resolve) > 30:
+            try:
+                peer_ip = socket.gethostbyname(RELAY_HOST)
+                last_resolve = now
+            except OSError:
+                pass
+        return peer_ip
+
+    def mark_seen(pkt: bytes) -> bool:
+        now = time.monotonic()
+        h = hashlib.sha256(pkt).digest()
+        if len(seen) > 512:
+            for k, ts in list(seen.items()):
+                if now - ts > 1.0:
+                    seen.pop(k, None)
+        ts = seen.get(h)
+        if ts and (now - ts) < 0.5:
+            return True
+        seen[h] = now
+        return False
+
+    print(f"hap-mdns-sidecar ready pod_ip={LOCAL_IP} relay={RELAY_HOST}:{RELAY_PORT}", flush=True)
+    while True:
+        rlist, _, _ = select.select([mcast, relay, qsock], [], [], 5.0)
+        for s in rlist:
+            try:
+                pkt, _ = s.recvfrom(65535)
+            except OSError:
+                continue
+            if s is relay:
+                if len(pkt) >= 12 and (pkt[2] & 0x80) == 0:
+                    mark_seen(pkt)
+                    try:
+                        qsock.sendto(pkt, (MCAST_GRP, MCAST_PORT))
+                    except OSError:
+                        pass
+            elif s in (mcast, qsock):
+                if is_hap_response(pkt) and not mark_seen(pkt):
+                    dst = get_peer()
+                    if dst:
+                        try:
+                            relay.sendto(pkt, (dst, RELAY_PORT))
+                        except OSError:
+                            peer_ip = None
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -183,6 +302,7 @@ spec:
     spec:
       automountServiceAccountToken: false
       priorityClassName: homelab-critical
+      terminationGracePeriodSeconds: 60
       hostAliases:
         - ip: "10.96.254.43"
           hostnames: ["auth.zefirsroyal.cloud"]
@@ -225,6 +345,16 @@ spec:
           ports:
             - name: http
               containerPort: 8123
+            - name: homekit-bridge
+              containerPort: 21063
+            - name: homekit-cam-1
+              containerPort: 21065
+            - name: homekit-cam-2
+              containerPort: 21066
+            - name: homekit-cam-3
+              containerPort: 21067
+            - name: homekit-cam-4
+              containerPort: 21068
           env:
             - name: TZ
               value: Europe/Dublin
@@ -273,6 +403,45 @@ spec:
             - name: ha-config
               mountPath: /media
               subPath: media
+        - name: hap-mdns-sidecar
+          image: docker.io/library/python:3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b
+          command: ["python", "-u", "/scripts/sidecar.py"]
+          ports:
+            - name: mdns-relay
+              containerPort: 5354
+              protocol: UDP
+          env:
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: RELAY_HOST
+              value: hap-mdns-relay.kube-system.svc.cluster.local
+            - name: RELAY_PORT
+              value: "5354"
+            - name: HAP_VIP
+              value: "10.0.30.42"
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          volumeMounts:
+            - name: hap-mdns-sidecar
+              mountPath: /scripts
+              readOnly: true
       volumes:
         - name: ha-config
           persistentVolumeClaim:
@@ -283,6 +452,9 @@ spec:
         - name: ha-secrets-template
           configMap:
             name: hassio-secrets-template
+        - name: hap-mdns-sidecar
+          configMap:
+            name: hap-mdns-sidecar
 ---
 apiVersion: v1
 kind: Service
@@ -296,6 +468,65 @@ spec:
     - name: http
       port: 8123
       targetPort: http
+---
+# Dedicated LAN LoadBalancer VIP for Apple HomeKit HAP (zero hostNetwork / zero Multus)
+apiVersion: v1
+kind: Service
+metadata:
+  name: homeassistant-homekit
+  namespace: smarthome
+  annotations:
+    io.cilium/lb-ipam-ips: "10.0.30.42"
+spec:
+  type: LoadBalancer
+  selector:
+    app.kubernetes.io/name: homeassistant
+  ports:
+    - name: homekit-bridge
+      port: 21063
+      targetPort: homekit-bridge
+    - name: homekit-cam-1
+      port: 21065
+      targetPort: homekit-cam-1
+    - name: homekit-cam-2
+      port: 21066
+      targetPort: homekit-cam-2
+    - name: homekit-cam-3
+      port: 21067
+      targetPort: homekit-cam-3
+    - name: homekit-cam-4
+      port: 21068
+      targetPort: homekit-cam-4
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: homeassistant-mdns
+  namespace: smarthome
+spec:
+  selector:
+    app.kubernetes.io/name: homeassistant
+  ports:
+    - name: mdns-relay
+      port: 5354
+      targetPort: mdns-relay
+      protocol: UDP
+---
+# Strictly allow ONLY the public DMZ webhook HTTPRoute to reach Home Assistant :8123
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: allow-dmz-ha-webhooks
+  namespace: smarthome
+spec:
+  from:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      namespace: dmz
+  to:
+    - group: ""
+      kind: Service
+      name: homeassistant
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -337,7 +568,37 @@ spec:
         - ports:
             - port: "8123"
               protocol: TCP
+    - fromCIDR:
+        - 10.0.0.0/16
+        - 10.3.0.0/16
+        - 10.4.0.0/16
+      toPorts:
+        - ports:
+            - port: "21063"
+              protocol: TCP
+            - port: "21065"
+              protocol: TCP
+            - port: "21066"
+              protocol: TCP
+            - port: "21067"
+              protocol: TCP
+            - port: "21068"
+              protocol: TCP
+    - fromEntities:
+        - host
+        - remote-node
+      toPorts:
+        - ports:
+            - port: "5354"
+              protocol: UDP
   egress:
+    - toEntities:
+        - host
+        - remote-node
+      toPorts:
+        - ports:
+            - port: "5354"
+              protocol: UDP
     - toEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: kube-system
@@ -367,6 +628,12 @@ spec:
             k8s:io.kubernetes.pod.namespace: media
     - toCIDR:
         - 10.0.0.0/8
+    - toCIDR:
+        - 224.0.0.251/32
+      toPorts:
+        - ports:
+            - port: "5353"
+              protocol: UDP
     - toEntities:
         - world
       toPorts:
