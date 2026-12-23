@@ -5,6 +5,6 @@
   "dependencies": {
     "ssh-mcp": "2.26.0",
     "supergateway": "4.2.2",
-    "truenas-mcp": "1.0.0"
+    "truenas-mcp": "1.0.3"
   }
 }
