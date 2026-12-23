@@ -232,7 +232,7 @@ data:
     last_resolve = 0.0
 
     def get_peer():
-        nonlocal peer_ip, last_resolve
+        global peer_ip, last_resolve
         now = time.monotonic()
         if peer_ip is None or (now - last_resolve) > 30:
             try:
