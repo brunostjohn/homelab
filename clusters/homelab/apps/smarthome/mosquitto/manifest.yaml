@@ -24,14 +24,14 @@ data:
     listener 1883 0.0.0.0
     allow_anonymous false
     password_file /mosquitto/data/passwd
-    acl_file /mosquitto/config/acl.conf
+    acl_file /mosquitto/data/acl.conf
 
     persistence true
     persistence_location /mosquitto/data/
     autosave_interval 300
     autosave_on_changes true
     max_queued_messages 10000
-    message_size_limit 10485760
+    max_packet_size 10485760
 
     log_dest stdout
     log_type error
@@ -50,7 +50,8 @@ data:
 
     # LAN/IoT devices (AWTRIX, desktop media player): CANNOT touch zigbee2mqtt/#
     user iot
-    topic readwrite awtrix_#
+    topic readwrite awtrix_676570/#
+    topic readwrite awtrix_ae845c/#
     topic readwrite lnxlink/#
     topic readwrite homeassistant/#
 ---
@@ -94,7 +95,9 @@ spec:
           command:
             - /bin/sh
             - -ec
-            - "if [ ! -f /mosquitto/data/passwd ]; then touch /mosquitto/data/passwd && chmod 0600 /mosquitto/data/passwd; fi"
+            - |
+              if [ ! -f /mosquitto/data/passwd ]; then touch /mosquitto/data/passwd && chmod 0600 /mosquitto/data/passwd; fi
+              cp /mosquitto/config-ro/acl.conf /mosquitto/data/acl.conf && chmod 0600 /mosquitto/data/acl.conf
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -107,6 +110,9 @@ spec:
             limits:
               memory: 32Mi
           volumeMounts:
+            - name: config
+              mountPath: /mosquitto/config-ro
+              readOnly: true
             - name: data
               mountPath: /mosquitto/data
       containers:

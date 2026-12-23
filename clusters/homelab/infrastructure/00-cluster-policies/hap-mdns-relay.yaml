@@ -42,7 +42,7 @@ data:
     last_resolve = 0.0
 
     def get_target():
-        nonlocal target_ip, last_resolve
+        global target_ip, last_resolve
         now = time.monotonic()
         if target_ip is None or (now - last_resolve) > 30:
             try:
@@ -95,6 +95,8 @@ metadata:
   namespace: kube-system
   labels:
     app.kubernetes.io/name: hap-mdns-relay
+  annotations:
+    reloader.stakater.com/auto: "true"
 spec:
   replicas: 1
   strategy:
