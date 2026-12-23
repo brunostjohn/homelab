@@ -1,5 +1,7 @@
-# CLIProxyAPI + Built-in Management Center Web UI (cliproxy.zefirsroyal.cloud, piraeus-ha 1Gi, LAN/Tailscale-only)
-# Secrets live off-repo in K8s Secret/cliproxy-secrets (CLIPROXY_API_KEY, CLIPROXY_MANAGEMENT_KEY).
+# CLIProxyAPI + Management Center Web UI (cliproxy.zefirsroyal.cloud, piraeus-ha 1Gi, LAN/Tailscale-only)
+# - Management UI & /v0|/v8/management/* are protected by Authentik ForwardAuth (zero password prompt via sso-proxy sidecar).
+# - AI API endpoints (/v1/*, /v1beta/*) bypass Authentik and authenticate via Bearer CLIPROXY_API_KEY.
+# - Secrets live off-repo in K8s Secret/cliproxy-secrets (CLIPROXY_API_KEY, CLIPROXY_MANAGEMENT_KEY).
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -25,13 +27,14 @@ data:
     config-version: 8
 
     server:
-      host: ""
-      port: 8317
+      host: "127.0.0.1"
+      port: 8318
       shutdown-timeout: 15
       response-compression:
         enabled: true
         min-bytes: 1024
       trusted-proxies:
+        - "127.0.0.1/32"
         - "10.244.0.0/16"
       kv-store:
         disabled: false
@@ -56,6 +59,108 @@ data:
 
     oauth:
       auth-dir: "/data/auths"
+
+  nginx.conf: |
+    pid /tmp/nginx.pid;
+    worker_processes 1;
+    error_log /dev/stderr warn;
+
+    events {
+      worker_connections 256;
+    }
+
+    http {
+      access_log /dev/stdout;
+      default_type application/octet-stream;
+      sendfile on;
+      keepalive_timeout 65;
+      client_max_body_size 50m;
+
+      client_body_temp_path /tmp/client_body;
+      proxy_temp_path /tmp/proxy_temp;
+      fastcgi_temp_path /tmp/fastcgi_temp;
+      uwsgi_temp_path /tmp/uwsgi_temp;
+      scgi_temp_path /tmp/scgi_temp;
+
+      # Port 8317: AI API plane (/v1/*, /v1beta/*) — management endpoints hard-blocked here
+      server {
+        listen 8317;
+        server_name _;
+
+        location ~ ^/(management\.html|v[08]/management(/|$)) {
+          return 403;
+        }
+
+        location / {
+          proxy_pass http://127.0.0.1:8318;
+          proxy_http_version 1.1;
+          proxy_set_header Host $host;
+          proxy_set_header X-Real-IP $remote_addr;
+          proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+          proxy_set_header X-Forwarded-Proto $scheme;
+          proxy_set_header Connection "";
+          proxy_buffering off;
+          proxy_read_timeout 600s;
+        }
+      }
+
+      # Port 8319: Management plane — reachable ONLY from Envoy Gateway after Authentik ForwardAuth
+      server {
+        listen 8319;
+        server_name _;
+
+        location = / {
+          if ($http_x_authentik_username = "") {
+            return 401;
+          }
+          return 302 /management.html;
+        }
+
+        location = /management.html {
+          if ($http_x_authentik_username = "") {
+            return 401;
+          }
+          proxy_pass http://127.0.0.1:8318;
+          proxy_http_version 1.1;
+          proxy_set_header Host $host;
+          proxy_set_header X-Real-IP $remote_addr;
+          proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+          proxy_set_header X-Forwarded-Proto $scheme;
+          proxy_set_header Accept-Encoding "";
+          sub_filter_once on;
+          sub_filter '</head>' '<script>(function(){try{if(localStorage.getItem("isLoggedIn")==="true"||sessionStorage.getItem("ak_sso_tried"))return;var done=false;var run=function(){if(done)return;var pw=document.querySelector("input[type=password]");var btn=document.querySelector("button[type=submit]");if(!pw||!btn)return;done=true;sessionStorage.setItem("ak_sso_tried","1");var s=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set;s.call(pw,"authentik-sso");pw.dispatchEvent(new Event("input",{bubbles:true}));var cb=document.querySelector("input[type=checkbox]");if(cb&&!cb.checked)cb.click();setTimeout(function(){btn.click();},50);};var obs=new MutationObserver(run);obs.observe(document.documentElement,{childList:true,subtree:true});document.addEventListener("DOMContentLoaded",run);run();}catch(e){}})();</script></head>';
+        }
+
+        location ~ ^/v[08]/management(/|$) {
+          if ($http_x_authentik_username = "") {
+            return 401;
+          }
+          proxy_pass http://127.0.0.1:8318;
+          proxy_http_version 1.1;
+          proxy_set_header Host $host;
+          proxy_set_header X-Real-IP $remote_addr;
+          proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+          proxy_set_header X-Forwarded-Proto $scheme;
+          proxy_set_header Authorization "";
+          proxy_set_header X-Management-Key "__CLIPROXY_MANAGEMENT_KEY__";
+          proxy_set_header Connection "";
+          proxy_buffering off;
+          proxy_read_timeout 300s;
+        }
+
+        location / {
+          if ($http_x_authentik_username = "") {
+            return 401;
+          }
+          proxy_pass http://127.0.0.1:8318;
+          proxy_http_version 1.1;
+          proxy_set_header Host $host;
+          proxy_set_header X-Real-IP $remote_addr;
+          proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+          proxy_set_header X-Forwarded-Proto $scheme;
+        }
+      }
+    }
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -105,7 +210,16 @@ spec:
                   -e "s|__CLIPROXY_MANAGEMENT_KEY__|${CLIPROXY_MANAGEMENT_KEY}|g" \
                   /template/config.yaml > /data/config.yaml
                 chmod 0600 /data/config.yaml
+              else
+                # Ensure CLIProxyAPI stays bound to loopback behind sso-proxy on upgrades
+                sed -i \
+                  -e 's|^  host: ""|  host: "127.0.0.1"|' \
+                  -e 's|^  port: 8317|  port: 8318|' \
+                  /data/config.yaml
               fi
+              sed "s|__CLIPROXY_MANAGEMENT_KEY__|${CLIPROXY_MANAGEMENT_KEY}|g" \
+                /template/nginx.conf > /run-nginx/nginx.conf
+              chmod 0600 /run-nginx/nginx.conf
           envFrom:
             - secretRef:
                 name: cliproxy-secrets
@@ -120,6 +234,8 @@ spec:
             - name: config-template
               mountPath: /template
               readOnly: true
+            - name: nginx-runtime
+              mountPath: /run-nginx
       containers:
         - name: cliproxy
           image: docker.io/eceasy/cli-proxy-api:v8.1.37@sha256:d071d69cdb0d59431d70557c028dafd67880b8749c033f3a95d999af8108975f
@@ -128,9 +244,6 @@ spec:
           args:
             - --config
             - /data/config.yaml
-          ports:
-            - name: http
-              containerPort: 8317
           env:
             - name: WRITABLE_PATH
               value: "/data"
@@ -140,12 +253,12 @@ spec:
               value: "Europe/Dublin"
           readinessProbe:
             tcpSocket:
-              port: http
+              port: 8318
             initialDelaySeconds: 3
             periodSeconds: 10
           livenessProbe:
             tcpSocket:
-              port: http
+              port: 8318
             initialDelaySeconds: 10
             periodSeconds: 20
           securityContext:
@@ -174,6 +287,47 @@ spec:
               subPath: plugins
             - name: tmp
               mountPath: /tmp
+        - name: sso-proxy
+          image: docker.io/nginxinc/nginx-unprivileged:1.27-alpine@sha256:65e3e85dbaed8ba248841d9d58a899b6197106c23cb0ff1a132b7bfe0547e4c0
+          command:
+            - nginx
+            - -c
+            - /run-nginx/nginx.conf
+            - -g
+            - "daemon off;"
+          ports:
+            - name: http
+              containerPort: 8317
+            - name: mgmt
+              containerPort: 8319
+          readinessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 200m
+              memory: 64Mi
+          volumeMounts:
+            - name: nginx-runtime
+              mountPath: /run-nginx
+              readOnly: true
+            - name: nginx-tmp
+              mountPath: /tmp
       volumes:
         - name: data
           persistentVolumeClaim:
@@ -181,7 +335,12 @@ spec:
         - name: config-template
           configMap:
             name: cliproxy-config-template
+        - name: nginx-runtime
+          emptyDir:
+            medium: Memory
         - name: tmp
+          emptyDir: {}
+        - name: nginx-tmp
           emptyDir: {}
 ---
 apiVersion: v1
@@ -197,10 +356,81 @@ spec:
       port: 8317
       targetPort: http
 ---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cliproxy-mgmt
+  namespace: ai
+spec:
+  selector:
+    app.kubernetes.io/name: cliproxy
+  ports:
+    - name: mgmt
+      port: 8319
+      targetPort: mgmt
+---
+# API-only HTTPRoute (Bearer CLIPROXY_API_KEY; bypasses Authentik ForwardAuth)
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
-  name: cliproxy
+  name: cliproxy-api
+  namespace: ai
+spec:
+  parentRefs:
+    - name: internal-gateway
+      namespace: networking
+      sectionName: https-zefirsroyal
+  hostnames:
+    - "cliproxy.zefirsroyal.cloud"
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /v1
+        - path:
+            type: PathPrefix
+            value: /v1beta
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            remove:
+              - X-authentik-username
+              - X-authentik-groups
+              - X-authentik-email
+              - X-authentik-uid
+              - X-Management-Key
+      backendRefs:
+        - name: cliproxy
+          port: 8317
+---
+# Authentik embedded outpost callback route
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: cliproxy-outpost
+  namespace: ai
+spec:
+  parentRefs:
+    - name: internal-gateway
+      namespace: networking
+      sectionName: https-zefirsroyal
+  hostnames:
+    - "cliproxy.zefirsroyal.cloud"
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /outpost.goauthentik.io
+      backendRefs:
+        - name: authentik-server
+          namespace: identity
+          port: 80
+---
+# Management UI & API route (gated by SecurityPolicy/cliproxy-authentik-forwardauth)
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: cliproxy-management
   namespace: ai
 spec:
   parentRefs:
@@ -211,8 +441,45 @@ spec:
     - "cliproxy.zefirsroyal.cloud"
   rules:
     - backendRefs:
-        - name: cliproxy
-          port: 8317
+        - name: cliproxy-mgmt
+          port: 8319
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: cliproxy-authentik-forwardauth
+  namespace: ai
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: cliproxy-management
+  extAuth:
+    failOpen: false
+    recomputeRoute: true
+    headersToExtAuth:
+      - "X-Forwarded-For"
+      - "X-Real-Ip"
+      - "accept"
+      - "cookie"
+      - "authorization"
+      - "proxy-authorization"
+      - "x-forwarded-proto"
+    http:
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: authentik-server
+          namespace: identity
+          port: 80
+      path: /outpost.goauthentik.io/auth/envoy
+      headersToBackend:
+        - "Set-Cookie"
+        - "X-authentik-uid"
+        - "X-authentik-username"
+        - "X-authentik-name"
+        - "X-authentik-email"
+        - "X-authentik-groups"
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
@@ -236,6 +503,13 @@ spec:
       toPorts:
         - ports:
             - port: "8317"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: networking
+      toPorts:
+        - ports:
+            - port: "8319"
               protocol: TCP
   egress:
     - toEndpoints:
