@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 TALOS_VERSION="v1.14.8"
 K8S_VERSION="v1.37.1"
 VM_IMAGE="factory.talos.dev/nocloud-installer/8dbcc18a2fd8e9650261a40bf8f17f94366a35b44354f6f8753a32d5a621f051:${TALOS_VERSION}"
-GPU_IMAGE="factory.talos.dev/metal-installer/83ae6d86fa2905ce11acb0ca81de45526b35dea45c192e55a55e92b5ac1d5b39:${TALOS_VERSION}"
+GPU_IMAGE="factory.talos.dev/metal-installer/a247ceee95986b448eb5f023fa41635219a7cc5eff84c72fa58f40c3bd946953:${TALOS_VERSION}"
 
 mkdir -p clusterconfig
 chmod 700 clusterconfig
