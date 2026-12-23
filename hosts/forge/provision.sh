@@ -15,7 +15,7 @@ for _ in $(seq 1 30); do
 done
 
 echo "==> Syncing declarative config files to ${FORGE_HOST}..."
-scp -q "${SCRIPT_DIR}/bazel.bazelrc" "${SCRIPT_DIR}/profile.d-forge" "${SCRIPT_DIR}/devin-worker.service" "${FORGE_HOST}:/tmp/"
+scp -q "${SCRIPT_DIR}/bazel.bazelrc" "${SCRIPT_DIR}/profile.d-forge" "${SCRIPT_DIR}/devin-worker.service" "${SCRIPT_DIR}/52homelab-unattended" "${FORGE_HOST}:/tmp/"
 
 echo "==> Running idempotent provisioning on ${FORGE_HOST}..."
 ssh -o BatchMode=yes "${FORGE_HOST}" 'bash -s' <<'PROVISION_EOF'
@@ -25,7 +25,7 @@ export DEBIAN_FRONTEND=noninteractive
 sudo cloud-init status --wait || true
 sudo apt-get update -qq
 sudo apt-get install -y -qq \
-  qemu-guest-agent \
+  qemu-guest-agent unattended-upgrades \
   build-essential clang lld lldb cmake ninja-build pkg-config libssl-dev \
   git tmux ripgrep fd-find fzf jq curl wget unzip direnv zstd htop btop \
   ca-certificates gnupg lsb-release apt-transport-https software-properties-common \
@@ -142,6 +142,18 @@ fi
 sudo mv /tmp/bazel.bazelrc /etc/bazel.bazelrc
 sudo chown root:root /etc/bazel.bazelrc
 sudo chmod 0644 /etc/bazel.bazelrc
+
+sudo mv /tmp/52homelab-unattended /etc/apt/apt.conf.d/52homelab-unattended
+sudo chown root:root /etc/apt/apt.conf.d/52homelab-unattended
+sudo chmod 0644 /etc/apt/apt.conf.d/52homelab-unattended
+sudo tee /etc/apt/apt.conf.d/20auto-upgrades >/dev/null <<'AUTOUPG'
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Download-Upgradeable-Packages "1";
+APT::Periodic::AutocleanInterval "7";
+APT::Periodic::Unattended-Upgrade "1";
+AUTOUPG
+sudo systemctl unmask apt-daily.timer apt-daily-upgrade.timer 2>/dev/null || true
+sudo systemctl enable --now apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service
 
 mv /tmp/profile.d-forge "$HOME/.profile.d-forge"
 grep -q 'profile.d-forge' "$HOME/.bashrc" || echo 'source "$HOME/.profile.d-forge"' >> "$HOME/.bashrc"

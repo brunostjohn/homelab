@@ -1,0 +1,20 @@
+// Full unattended upgrades for `forge` (Ubuntu 24.04 noble + Docker + Tailscale + Rex + gh + NodeSource)
+Unattended-Upgrade::Allowed-Origins {
+  "${distro_id}:${distro_codename}";
+  "${distro_id}:${distro_codename}-security";
+  "${distro_id}:${distro_codename}-updates";
+  "${distro_id}:${distro_codename}-backports";
+  "Docker:${distro_codename}";
+  "Tailscale:*";
+  "Superlogical:*";
+  "gh:*";
+  ". nodistro:*";
+};
+
+Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
+Unattended-Upgrade::Remove-New-Unused-Dependencies "true";
+Unattended-Upgrade::Remove-Unused-Dependencies "true";
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-WithUsers "true";
+Unattended-Upgrade::Automatic-Reboot-Time "04:00";
+Unattended-Upgrade::SyslogEnable "true";
