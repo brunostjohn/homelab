@@ -48,6 +48,7 @@
 
 ## 5. Documentation & Runbooks
 - Day-2 administration hub: [docs/admin-guide.md](docs/admin-guide.md)
+- Tailscale client onboarding (iOS, Android, macOS, Windows, Linux): [docs/tailscale-onboarding.md](docs/tailscale-onboarding.md)
 - Grafana, Prometheus, Alertmanager & VictoriaLogs: [docs/observability-grafana.md](docs/observability-grafana.md)
 - Security operations (CrowdSec, Tetragon, Trivy): [docs/security-operations.md](docs/security-operations.md)
 - Network & cluster optimization roadmap: [docs/optimization-roadmap.md](docs/optimization-roadmap.md)

@@ -16,9 +16,11 @@ spec:
     namespace: rakazo
     name: rakazo-homes
   mountOptions:
-    - nfsvers=4.1
-    - hard
+    - nfsvers=4.2
+    - nconnect=8
     - noatime
+    - nodiratime
+    - hard
   nfs:
     server: 10.0.3.5
     path: /mnt/floofpool/object/vol/pvc-1624ceac-c78f-429b-9e9d-faf3ce77cb18

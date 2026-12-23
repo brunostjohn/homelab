@@ -36,9 +36,11 @@ spec:
     namespace: personal
     name: immich-library
   mountOptions:
-    - nfsvers=4.1
-    - hard
+    - nfsvers=4.2
+    - nconnect=8
     - noatime
+    - nodiratime
+    - hard
   nfs:
     server: 10.0.3.5
     path: /mnt/floofpool/object/vol/pvc-92b0a7dc-ad50-409c-8918-865caa1e6af4

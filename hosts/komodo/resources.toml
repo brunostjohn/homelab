@@ -1,6 +1,16 @@
 # Komodo ResourceSync — Declarative Docker Fleet Management (pi-1, pi-2, claw, forge)
 # Komodo Core runs in Kubernetes (gitops/komodo); Periphery agents serve HTTPS on :8120 with pinned Core pubkey!
 
+[[resource_sync]]
+name = "homelab-fleet"
+description = "Declarative Komodo Fleet Sync (pi-1, pi-2, claw, forge)"
+[resource_sync.config]
+repo = "brunostjohn/homelab"
+branch = "main"
+resource_path = ["hosts/komodo/resources.toml"]
+managed = true
+delete = true
+
 [[server]]
 name = "pi-1"
 description = "Out-of-Band Liferaft MASTER (RPi 5 PoE, 10.0.10.51)"

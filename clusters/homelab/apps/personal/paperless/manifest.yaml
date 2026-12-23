@@ -288,7 +288,7 @@ spec:
   claimRef:
     namespace: personal
     name: paperless-export
-  mountOptions: ["nfsvers=4.1", "hard", "noatime"]
+  mountOptions: ["nfsvers=4.2", "nconnect=8", "noatime", "nodiratime", "hard"]
   nfs:
     server: 10.0.3.5
     path: /mnt/floofpool/paperless/export
@@ -321,7 +321,7 @@ spec:
   claimRef:
     namespace: personal
     name: paperless-consume
-  mountOptions: ["nfsvers=4.1", "hard", "noatime"]
+  mountOptions: ["nfsvers=4.2", "nconnect=8", "noatime", "nodiratime", "hard"]
   nfs:
     server: 10.0.3.5
     path: /mnt/floofpool/paperless/consume

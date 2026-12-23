@@ -1,0 +1,309 @@
+# Envoy Gateway BackendTrafficPolicy "Oopsie, storage ded" Custom Error Page
+# Attached to every TrueNAS-backed HTTPRoute (media, personal, rakazo, tools, storage).
+# Only triggers on Envoy-generated 502/503/504 (source: Local — i.e., storage-guardian paused
+# the workload or upstream pods failed readiness/timed out while TrueNAS is offline).
+# Auto-refreshes every 10s so the browser seamlessly loads the app once TrueNAS returns!
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: storage-ded-page
+  namespace: media
+data:
+  response.body: |
+    <!doctype html>
+    <html lang="en"><head>
+      <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+      <meta http-equiv="refresh" content="10">
+      <title>Oopsie, storage ded</title>
+      <style>
+        *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0f17;color:#e6edf3;font-family:ui-sans-serif,system-ui,-apple-system,sans-serif;padding:24px}
+        .card{max-width:520px;width:100%;background:#131a26;border:1px solid #263248;border-radius:18px;padding:32px;box-shadow:0 20px 50px rgba(0,0,0,.45);text-align:center}
+        .icon{font-size:52px;margin-bottom:10px}h1{margin:0 0 10px;font-size:26px;letter-spacing:-.02em}
+        p{margin:0 0 16px;color:#9fb0c7;line-height:1.55;font-size:15px}
+        .pill{display:inline-flex;align-items:center;gap:8px;background:#1d2738;border:1px solid #30415e;color:#7dd3fc;padding:7px 14px;border-radius:999px;font-size:13px;font-weight:600}
+        .dot{width:8px;height:8px;border-radius:50%;background:#f59e0b;animation:p 1.4s infinite}
+        @keyframes p{0%,100%{opacity:1}50%{opacity:.25}}
+        .foot{margin-top:20px;font-size:12px;color:#6c7d96}
+      </style>
+    </head><body><div class="card">
+      <div class="icon">💀</div>
+      <h1>Oopsie, storage ded</h1>
+      <p>TrueNAS (<strong>jabberwock / floof</strong>) is currently offline or rebooting, so media workloads were gracefully paused to prevent hung I/O and keep your data safe.</p>
+      <div class="pill"><span class="dot"></span>Auto-retrying every 10s — app comes back automatically</div>
+      <div class="foot">Homelab Storage Guardian · HTTP 503</div>
+    </div></body></html>
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: storage-ded-fallback
+  namespace: media
+spec:
+  targetRefs:
+    - { group: gateway.networking.k8s.io, kind: HTTPRoute, name: audiobookshelf }
+    - { group: gateway.networking.k8s.io, kind: HTTPRoute, name: bazarr }
+    - { group: gateway.networking.k8s.io, kind: HTTPRoute, name: jellyfin }
+    - { group: gateway.networking.k8s.io, kind: HTTPRoute, name: lidarr }
+    - { group: gateway.networking.k8s.io, kind: HTTPRoute, name: qbittorrent }
+    - { group: gateway.networking.k8s.io, kind: HTTPRoute, name: radarr }
+    - { group: gateway.networking.k8s.io, kind: HTTPRoute, name: romm }
+    - { group: gateway.networking.k8s.io, kind: HTTPRoute, name: sabnzbd }
+    - { group: gateway.networking.k8s.io, kind: HTTPRoute, name: sonarr }
+  responseOverride:
+    - match:
+        statusCodes:
+          - { type: Value, value: 502 }
+          - { type: Value, value: 503 }
+          - { type: Value, value: 504 }
+      source: Local
+      response:
+        statusCode: 503
+        contentType: "text/html; charset=utf-8"
+        header:
+          set:
+            - { name: Retry-After, value: "10" }
+            - { name: Cache-Control, value: "no-store" }
+        body:
+          type: ValueRef
+          valueRef:
+            group: ""
+            kind: ConfigMap
+            name: storage-ded-page
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: storage-ded-page
+  namespace: personal
+data:
+  response.body: |
+    <!doctype html>
+    <html lang="en"><head>
+      <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+      <meta http-equiv="refresh" content="10">
+      <title>Oopsie, storage ded</title>
+      <style>
+        *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0f17;color:#e6edf3;font-family:ui-sans-serif,system-ui,-apple-system,sans-serif;padding:24px}
+        .card{max-width:520px;width:100%;background:#131a26;border:1px solid #263248;border-radius:18px;padding:32px;box-shadow:0 20px 50px rgba(0,0,0,.45);text-align:center}
+        .icon{font-size:52px;margin-bottom:10px}h1{margin:0 0 10px;font-size:26px;letter-spacing:-.02em}
+        p{margin:0 0 16px;color:#9fb0c7;line-height:1.55;font-size:15px}
+        .pill{display:inline-flex;align-items:center;gap:8px;background:#1d2738;border:1px solid #30415e;color:#7dd3fc;padding:7px 14px;border-radius:999px;font-size:13px;font-weight:600}
+        .dot{width:8px;height:8px;border-radius:50%;background:#f59e0b;animation:p 1.4s infinite}
+        @keyframes p{0%,100%{opacity:1}50%{opacity:.25}}
+        .foot{margin-top:20px;font-size:12px;color:#6c7d96}
+      </style>
+    </head><body><div class="card">
+      <div class="icon">💀</div>
+      <h1>Oopsie, storage ded</h1>
+      <p>TrueNAS (<strong>floof</strong>) is currently offline or rebooting, so Immich &amp; Paperless were gracefully paused to prevent hung I/O and keep your library safe.</p>
+      <div class="pill"><span class="dot"></span>Auto-retrying every 10s — app comes back automatically</div>
+      <div class="foot">Homelab Storage Guardian · HTTP 503</div>
+    </div></body></html>
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: storage-ded-fallback
+  namespace: personal
+spec:
+  targetRefs:
+    - { group: gateway.networking.k8s.io, kind: HTTPRoute, name: immich }
+    - { group: gateway.networking.k8s.io, kind: HTTPRoute, name: paperless }
+  responseOverride:
+    - match:
+        statusCodes:
+          - { type: Value, value: 502 }
+          - { type: Value, value: 503 }
+          - { type: Value, value: 504 }
+      source: Local
+      response:
+        statusCode: 503
+        contentType: "text/html; charset=utf-8"
+        header:
+          set:
+            - { name: Retry-After, value: "10" }
+            - { name: Cache-Control, value: "no-store" }
+        body:
+          type: ValueRef
+          valueRef:
+            group: ""
+            kind: ConfigMap
+            name: storage-ded-page
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: storage-ded-page
+  namespace: rakazo
+data:
+  response.body: |
+    <!doctype html>
+    <html lang="en"><head>
+      <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+      <meta http-equiv="refresh" content="10">
+      <title>Oopsie, storage ded</title>
+      <style>
+        *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0f17;color:#e6edf3;font-family:ui-sans-serif,system-ui,-apple-system,sans-serif;padding:24px}
+        .card{max-width:520px;width:100%;background:#131a26;border:1px solid #263248;border-radius:18px;padding:32px;box-shadow:0 20px 50px rgba(0,0,0,.45);text-align:center}
+        .icon{font-size:52px;margin-bottom:10px}h1{margin:0 0 10px;font-size:26px;letter-spacing:-.02em}
+        p{margin:0 0 16px;color:#9fb0c7;line-height:1.55;font-size:15px}
+        .pill{display:inline-flex;align-items:center;gap:8px;background:#1d2738;border:1px solid #30415e;color:#7dd3fc;padding:7px 14px;border-radius:999px;font-size:13px;font-weight:600}
+        .dot{width:8px;height:8px;border-radius:50%;background:#f59e0b;animation:p 1.4s infinite}
+        @keyframes p{0%,100%{opacity:1}50%{opacity:.25}}
+        .foot{margin-top:20px;font-size:12px;color:#6c7d96}
+      </style>
+    </head><body><div class="card">
+      <div class="icon">💀</div>
+      <h1>Oopsie, storage ded</h1>
+      <p>TrueNAS (<strong>floof</strong>) is currently offline or rebooting, so Rakazo was gracefully paused until home directories return.</p>
+      <div class="pill"><span class="dot"></span>Auto-retrying every 10s — app comes back automatically</div>
+      <div class="foot">Homelab Storage Guardian · HTTP 503</div>
+    </div></body></html>
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: storage-ded-fallback
+  namespace: rakazo
+spec:
+  targetRefs:
+    - { group: gateway.networking.k8s.io, kind: HTTPRoute, name: rakazo }
+  responseOverride:
+    - match:
+        statusCodes:
+          - { type: Value, value: 502 }
+          - { type: Value, value: 503 }
+          - { type: Value, value: 504 }
+      source: Local
+      response:
+        statusCode: 503
+        contentType: "text/html; charset=utf-8"
+        header:
+          set:
+            - { name: Retry-After, value: "10" }
+            - { name: Cache-Control, value: "no-store" }
+        body:
+          type: ValueRef
+          valueRef:
+            group: ""
+            kind: ConfigMap
+            name: storage-ded-page
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: storage-ded-page
+  namespace: tools
+data:
+  response.body: |
+    <!doctype html>
+    <html lang="en"><head>
+      <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+      <meta http-equiv="refresh" content="10">
+      <title>Oopsie, storage ded</title>
+      <style>
+        *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0f17;color:#e6edf3;font-family:ui-sans-serif,system-ui,-apple-system,sans-serif;padding:24px}
+        .card{max-width:520px;width:100%;background:#131a26;border:1px solid #263248;border-radius:18px;padding:32px;box-shadow:0 20px 50px rgba(0,0,0,.45);text-align:center}
+        .icon{font-size:52px;margin-bottom:10px}h1{margin:0 0 10px;font-size:26px;letter-spacing:-.02em}
+        p{margin:0 0 16px;color:#9fb0c7;line-height:1.55;font-size:15px}
+        .pill{display:inline-flex;align-items:center;gap:8px;background:#1d2738;border:1px solid #30415e;color:#7dd3fc;padding:7px 14px;border-radius:999px;font-size:13px;font-weight:600}
+        .dot{width:8px;height:8px;border-radius:50%;background:#f59e0b;animation:p 1.4s infinite}
+        @keyframes p{0%,100%{opacity:1}50%{opacity:.25}}
+        .foot{margin-top:20px;font-size:12px;color:#6c7d96}
+      </style>
+    </head><body><div class="card">
+      <div class="icon">💀</div>
+      <h1>Oopsie, storage ded</h1>
+      <p>TrueNAS (<strong>floof</strong>) is currently offline or rebooting, so Manyfold was gracefully paused until storage returns.</p>
+      <div class="pill"><span class="dot"></span>Auto-retrying every 10s — app comes back automatically</div>
+      <div class="foot">Homelab Storage Guardian · HTTP 503</div>
+    </div></body></html>
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: storage-ded-fallback
+  namespace: tools
+spec:
+  targetRefs:
+    - { group: gateway.networking.k8s.io, kind: HTTPRoute, name: manyfold }
+  responseOverride:
+    - match:
+        statusCodes:
+          - { type: Value, value: 502 }
+          - { type: Value, value: 503 }
+          - { type: Value, value: 504 }
+      source: Local
+      response:
+        statusCode: 503
+        contentType: "text/html; charset=utf-8"
+        header:
+          set:
+            - { name: Retry-After, value: "10" }
+            - { name: Cache-Control, value: "no-store" }
+        body:
+          type: ValueRef
+          valueRef:
+            group: ""
+            kind: ConfigMap
+            name: storage-ded-page
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: storage-ded-page
+  namespace: storage
+data:
+  response.body: |
+    <!doctype html>
+    <html lang="en"><head>
+      <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+      <meta http-equiv="refresh" content="10">
+      <title>Oopsie, storage ded</title>
+      <style>
+        *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0f17;color:#e6edf3;font-family:ui-sans-serif,system-ui,-apple-system,sans-serif;padding:24px}
+        .card{max-width:520px;width:100%;background:#131a26;border:1px solid #263248;border-radius:18px;padding:32px;box-shadow:0 20px 50px rgba(0,0,0,.45);text-align:center}
+        .icon{font-size:52px;margin-bottom:10px}h1{margin:0 0 10px;font-size:26px;letter-spacing:-.02em}
+        p{margin:0 0 16px;color:#9fb0c7;line-height:1.55;font-size:15px}
+        .pill{display:inline-flex;align-items:center;gap:8px;background:#1d2738;border:1px solid #30415e;color:#7dd3fc;padding:7px 14px;border-radius:999px;font-size:13px;font-weight:600}
+        .dot{width:8px;height:8px;border-radius:50%;background:#f59e0b;animation:p 1.4s infinite}
+        @keyframes p{0%,100%{opacity:1}50%{opacity:.25}}
+        .foot{margin-top:20px;font-size:12px;color:#6c7d96}
+      </style>
+    </head><body><div class="card">
+      <div class="icon">💀</div>
+      <h1>Oopsie, storage ded</h1>
+      <p>TrueNAS (<strong>floof</strong>) is currently offline or rebooting, so SeaweedFS S3 volumes were gracefully paused until storage returns.</p>
+      <div class="pill"><span class="dot"></span>Auto-retrying every 10s — S3 comes back automatically</div>
+      <div class="foot">Homelab Storage Guardian · HTTP 503</div>
+    </div></body></html>
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: storage-ded-fallback
+  namespace: storage
+spec:
+  targetRefs:
+    - { group: gateway.networking.k8s.io, kind: HTTPRoute, name: seaweedfs-s3-internal }
+  responseOverride:
+    - match:
+        statusCodes:
+          - { type: Value, value: 502 }
+          - { type: Value, value: 503 }
+          - { type: Value, value: 504 }
+      source: Local
+      response:
+        statusCode: 503
+        contentType: "text/html; charset=utf-8"
+        header:
+          set:
+            - { name: Retry-After, value: "10" }
+            - { name: Cache-Control, value: "no-store" }
+        body:
+          type: ValueRef
+          valueRef:
+            group: ""
+            kind: ConfigMap
+            name: storage-ded-page

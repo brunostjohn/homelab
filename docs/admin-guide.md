@@ -3,6 +3,7 @@
 Human day-2 operations handbook for running, debugging, and recovering this homelab.
 
 > **Companion guides:**
+> - [Tailscale Client Onboarding (Mobile & Laptops)](tailscale-onboarding.md)
 > - [Grafana, Prometheus, Alertmanager & VictoriaLogs Playbook](observability-grafana.md)
 > - [Security Operations (CrowdSec, Tetragon, Trivy, Zero-Trust)](security-operations.md)
 > - [Network & Cluster Optimization + Hardening Roadmap](optimization-roadmap.md)
