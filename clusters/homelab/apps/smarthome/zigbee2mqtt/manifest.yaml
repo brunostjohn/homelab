@@ -14,6 +14,64 @@ spec:
     requests:
       storage: 2Gi
 ---
+# Self-healing CC2652 NVRAM pruner (idempotent: no-op in <0.2s when NVRAM == database.db)
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: zigbee2mqtt-nvram-prune
+  namespace: smarthome
+data:
+  prune.js: |
+    const fs = require("fs");
+    const dbPath = "/app/data/database.db";
+    const cbPath = "/app/data/coordinator_backup.json";
+    if (!fs.existsSync(dbPath) || !fs.existsSync(cbPath)) {
+      console.log("nvram-prune: no database.db or coordinator_backup.json yet, skipping.");
+      process.exit(0);
+    }
+    const db = fs.readFileSync(dbPath, "utf8").trim().split("\n").filter(Boolean).map(l => JSON.parse(l));
+    const active = new Set(db.filter(d => d.type !== "Coordinator").map(d => d.ieeeAddr.replace(/^0x/, "").toLowerCase()));
+    const cb = JSON.parse(fs.readFileSync(cbPath, "utf8"));
+    const ghosts = cb.devices.filter(d => !active.has(d.ieee_address.toLowerCase()));
+    if (active.size === 0 || ghosts.length === 0) {
+      console.log(`nvram-prune: clean (nvram=${cb.devices.length}, active=${active.size}, ghosts=0) — no-op.`);
+      process.exit(0);
+    }
+    console.log(`nvram-prune: purging ${ghosts.length} dead NVRAM ghost(s) (${cb.devices.length} -> ${cb.devices.length - ghosts.length})...`);
+    fs.copyFileSync(cbPath, `${cbPath}.pre-prune.bak`);
+    cb.devices = cb.devices.filter(d => active.has(d.ieee_address.toLowerCase()));
+    fs.writeFileSync(cbPath, JSON.stringify(cb, null, 2));
+
+    const { ZStackAdapter } = require("/app/node_modules/zigbee-herdsman/dist/adapter/z-stack/adapter/zStackAdapter");
+    const { AdapterNvMemory } = require("/app/node_modules/zigbee-herdsman/dist/adapter/z-stack/adapter/adapter-nv-memory");
+    const { AdapterBackup } = require("/app/node_modules/zigbee-herdsman/dist/adapter/z-stack/adapter/adapter-backup");
+    const { Subsystem } = require("/app/node_modules/zigbee-herdsman/dist/adapter/z-stack/unpi/constants");
+
+    (async () => {
+      const adapter = new ZStackAdapter({}, { path: "/dev/zigbee", baudRate: 115200, rtscts: false }, cbPath, {});
+      await adapter.znp.open();
+      for (let i = 0; i < 3; i++) {
+        try {
+          await adapter.znp.request(Subsystem.SYS, "ping", { capabilities: 1 });
+          break;
+        } catch (e) {
+          if (i === 2) throw e;
+        }
+      }
+      const nv = new AdapterNvMemory(adapter.znp);
+      await nv.init();
+      const backupMgr = new AdapterBackup(adapter.znp, nv, cbPath);
+      const parsed = backupMgr.getStoredBackup();
+      if (!parsed) throw new Error("Failed to parse cleaned coordinator_backup.json");
+      await backupMgr.restoreBackup(parsed);
+      const verify = await backupMgr.createBackup();
+      console.log(`nvram-prune: SUCCESS — CC2652 NVRAM rebuilt cleanly (devices=${verify.devices.length}, FrameCounter bumped +2500).`);
+      await adapter.znp.close();
+    })().catch(err => {
+      console.error("nvram-prune FAILED:", err);
+      process.exit(1);
+    });
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -41,6 +99,29 @@ spec:
         supplementalGroups: [20]
         seccompProfile:
           type: RuntimeDefault
+      initContainers:
+        - name: nvram-prune
+          image: docker.io/koenkk/zigbee2mqtt:2.14.4@sha256:c8148d9f81561af71078b4d74515911748366c32ca6e8a722923b6d2e53ec76a
+          command: ["node", "/scripts/prune.js"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+              squat.ai/zigbee: "1"
+            limits:
+              cpu: "1"
+              memory: 256Mi
+              squat.ai/zigbee: "1"
+          volumeMounts:
+            - name: data
+              mountPath: /app/data
+            - name: nvram-prune
+              mountPath: /scripts
+              readOnly: true
       containers:
         - name: zigbee2mqtt
           image: docker.io/koenkk/zigbee2mqtt:2.14.4@sha256:c8148d9f81561af71078b4d74515911748366c32ca6e8a722923b6d2e53ec76a
@@ -101,6 +182,9 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: zigbee2mqtt-data
+        - name: nvram-prune
+          configMap:
+            name: zigbee2mqtt-nvram-prune
 ---
 apiVersion: v1
 kind: Service
