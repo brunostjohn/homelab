@@ -61,3 +61,12 @@ spec:
         - ports:
             - port: "443"
               protocol: TCP
+    - toCIDR:
+        - 10.0.10.51/32
+        - 10.0.10.52/32
+        - 10.0.15.20/32
+        - 10.0.194.215/32
+      toPorts:
+        - ports:
+            - port: "8120"
+              protocol: TCP
