@@ -19,7 +19,7 @@ data:
     cluster {
       name = "homelab-mqtt"
       discovery_strategy = static
-      autoheal = 15s
+      autoheal = true
       autoclean = 24h
       static {
         seeds = [
@@ -188,8 +188,6 @@ spec:
       automountServiceAccountToken: false
       priorityClassName: homelab-critical
       terminationGracePeriodSeconds: 30
-      nodeSelector:
-        homelab.zefirsroyal.cloud/storage-piraeus: "true"
       affinity:
         podAntiAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
