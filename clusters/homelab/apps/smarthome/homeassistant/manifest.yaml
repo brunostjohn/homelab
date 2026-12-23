@@ -479,6 +479,7 @@ metadata:
     io.cilium/lb-ipam-ips: "10.0.30.42"
 spec:
   type: LoadBalancer
+  externalTrafficPolicy: Local
   selector:
     app.kubernetes.io/name: homeassistant
   ports:
@@ -589,6 +590,16 @@ spec:
         - remote-node
       toPorts:
         - ports:
+            - port: "21063"
+              protocol: TCP
+            - port: "21065"
+              protocol: TCP
+            - port: "21066"
+              protocol: TCP
+            - port: "21067"
+              protocol: TCP
+            - port: "21068"
+              protocol: TCP
             - port: "5354"
               protocol: UDP
   egress:
