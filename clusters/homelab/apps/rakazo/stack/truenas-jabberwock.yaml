@@ -113,7 +113,7 @@ spec:
           name: truenas-jabberwock-proxy
       containers:
       - name: mcp
-        image: ghcr.io/brunostjohn/homelab-mcp:2026-11-10@sha256:bbd8b616d7cb2b07eb76d4beffe3b65bcb8a90b881656c287c6b557c945b4bbb
+        image: ghcr.io/brunostjohn/homelab-mcp:2026-11-10@sha256:b75fa64a05b8cd0d12c3abcfb43a720899f63498f3f74f541ba005ea1b091c70
         env:
         - name: HOME
           value: "/tmp"
