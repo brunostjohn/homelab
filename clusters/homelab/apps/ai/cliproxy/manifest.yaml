@@ -45,9 +45,10 @@ data:
       uwsgi_temp_path /tmp/uwsgi_temp;
       scgi_temp_path /tmp/scgi_temp;
 
-      # Port 8317: AI API plane only — WebUI & management endpoints hard-blocked here
+      # Port 8316: AI API plane only — WebUI & management endpoints hard-blocked here
+      # (Leaves 8317 free inside the pod network namespace for ecpa-web's managed CLIProxyAPI kernel)
       server {
-        listen 8317;
+        listen 8316;
         server_name _;
 
         location ~ ^/(v1/|v1beta/|openai/v1/|backend-api/codex/|healthz$) {
@@ -322,7 +323,7 @@ spec:
             - "daemon off;"
           ports:
             - name: http
-              containerPort: 8317
+              containerPort: 8316
             - name: mgmt
               containerPort: 8319
           readinessProbe:
@@ -536,7 +537,7 @@ spec:
             k8s:io.kubernetes.pod.namespace: tools
       toPorts:
         - ports:
-            - port: "8317"
+            - port: "8316"
               protocol: TCP
     - fromEndpoints:
         - matchLabels:
