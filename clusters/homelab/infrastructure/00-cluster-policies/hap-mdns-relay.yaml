@@ -66,7 +66,20 @@ data:
         return False
 
     print(f"hap-mdns-relay ready node_ip={NODE_IP} target={TARGET_HOST}:{RELAY_PORT}", flush=True)
+    HAP_PTR_QUERY = bytes.fromhex("000000000001000000000000045f686170045f746370056c6f63616c00000c0001")
+    last_poke = 0.0
+    relayed_out = 0
+    relayed_in = 0
     while True:
+        now = time.monotonic()
+        if now - last_poke > 60.0:
+            dst = get_target()
+            if dst:
+                try:
+                    relay.sendto(HAP_PTR_QUERY, (dst, RELAY_PORT))
+                    last_poke = now
+                except OSError:
+                    target_ip = None
         rlist, _, _ = select.select([mcast, relay], [], [], 5.0)
         for s in rlist:
             try:
@@ -77,6 +90,9 @@ data:
                 if len(pkt) >= 12 and (pkt[2] & 0x80) != 0 and not mark_seen(pkt):
                     try:
                         mcast.sendto(pkt, (MCAST_GRP, MCAST_PORT))
+                        relayed_out += 1
+                        if relayed_out <= 5 or relayed_out % 50 == 0:
+                            print(f"relayed HAP response #{relayed_out} ({len(pkt)}B) to VLAN2", flush=True)
                     except OSError:
                         pass
             elif s is mcast:
@@ -85,6 +101,9 @@ data:
                     if dst:
                         try:
                             relay.sendto(pkt, (dst, RELAY_PORT))
+                            relayed_in += 1
+                            if relayed_in <= 5 or relayed_in % 50 == 0:
+                                print(f"relayed HAP query #{relayed_in} ({len(pkt)}B) to HA", flush=True)
                         except OSError:
                             target_ip = None
 ---

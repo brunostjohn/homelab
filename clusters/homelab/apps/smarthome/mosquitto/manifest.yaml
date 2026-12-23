@@ -125,6 +125,7 @@ metadata:
     io.cilium/lb-ipam-ips: "10.0.30.21"
 spec:
   type: LoadBalancer
+  externalTrafficPolicy: Local
   selector:
     app.kubernetes.io/name: emqx
   ports:
@@ -382,8 +383,16 @@ spec:
             - port: "18083"
               protocol: TCP
     - fromCIDR:
+        - 10.0.0.0/16
         - 10.3.0.0/16
         - 10.4.0.0/16
+      toPorts:
+        - ports:
+            - port: "1883"
+              protocol: TCP
+    - fromEntities:
+        - host
+        - remote-node
       toPorts:
         - ports:
             - port: "1883"
