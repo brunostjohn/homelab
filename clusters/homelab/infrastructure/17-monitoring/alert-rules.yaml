@@ -25,6 +25,27 @@ spec:
             severity: critical
           annotations:
             summary: "EMQX MQTT cluster has fewer than 2/3 ready nodes!"
+        - alert: HomelabZigbeeBridgeOffline
+          expr: zigbee2mqtt_bridge_online == 0 or absent(zigbee2mqtt_bridge_online)
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Zigbee2MQTT coordinator radio or MQTT bridge is OFFLINE!"
+        - alert: HomelabZigbeePermitJoinOpen
+          expr: zigbee2mqtt_permit_join == 1
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Zigbee2MQTT permit_join has been left open for >30m — close pairing!"
+        - alert: HomelabZigbeeBackupStale
+          expr: (time() - kube_cronjob_status_last_successful_time{namespace="smarthome",cronjob="zigbee2mqtt-backup"}) > 129600
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: "Zigbee2MQTT nightly SeaweedFS S3 backup has not succeeded in >36h!"
         - alert: HomelabIdentityDown
           expr: kube_deployment_status_replicas_available{namespace="identity",deployment=~"authentik-server|vaultwarden"} == 0
           for: 2m

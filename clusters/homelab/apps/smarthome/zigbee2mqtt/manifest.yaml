@@ -1,15 +1,38 @@
-# Zigbee2MQTT (Tier-1 Critical, dynamic USB via squat.ai/zigbee on ANY node t1-t4, floof-nfs 2Gi PVC, zigbee.zefirsroyal.cloud)
+# Zigbee2MQTT (Tier-1 Critical, piraeus-ha 2-way DRBD9 SSD, dynamic USB via squat.ai/zigbee,
+# live radio-hang health/Prometheus sidecar, nightly S3 state/key backup, zigbee.zefirsroyal.cloud)
+---
+apiVersion: secrets.infisical.com/v1alpha1
+kind: InfisicalSecret
+metadata:
+  name: zigbee2mqtt-backup-s3
+  namespace: smarthome
+spec:
+  hostAPI: https://eu.infisical.com/api
+  resyncInterval: 300
+  authentication:
+    universalAuth:
+      credentialsRef:
+        secretName: infisical-core-auth
+        secretNamespace: security
+      secretsScope:
+        projectSlug: homelab-core-zff-f
+        envSlug: prod
+        secretsPath: /gitops/talos-backup-s3
+  managedKubeSecretReferences:
+    - secretName: zigbee2mqtt-backup-s3
+      secretNamespace: smarthome
+      creationPolicy: Owner
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: zigbee2mqtt-data
+  name: zigbee2mqtt-data-piraeus
   namespace: smarthome
   annotations:
     argocd.argoproj.io/sync-options: Prune=false
 spec:
   accessModes: ["ReadWriteOnce"]
-  storageClassName: floof-nfs
+  storageClassName: piraeus-ha
   resources:
     requests:
       storage: 2Gi
@@ -72,6 +95,307 @@ data:
       process.exit(1);
     });
 ---
+# Live Zigbee2MQTT Radio/Bridge Health Probe & Prometheus Exporter (:9101/healthz & :9101/metrics)
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: zigbee2mqtt-health
+  namespace: smarthome
+data:
+  health.py: |
+    import base64, json, os, socket, struct, threading, time
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    lock = threading.Lock()
+    state = {
+        "ws_connected": 0,
+        "bridge_online": 0,
+        "devices_total": 0,
+        "permit_join": 0,
+        "last_event_ts": 0.0,
+        "avail": {},
+    }
+
+    def recv_exact(sock, n):
+        buf = bytearray()
+        while len(buf) < n:
+            chunk = sock.recv(n - len(buf))
+            if not chunk:
+                raise EOFError("ws closed")
+            buf.extend(chunk)
+        return bytes(buf)
+
+    def send_ws_frame(sock, opcode, payload=b""):
+        mask = os.urandom(4)
+        n = len(payload)
+        hdr = bytearray([0x80 | opcode])
+        if n < 126:
+            hdr.append(0x80 | n)
+        elif n < 65536:
+            hdr.append(0x80 | 126)
+            hdr.extend(struct.pack("!H", n))
+        else:
+            hdr.append(0x80 | 127)
+            hdr.extend(struct.pack("!Q", n))
+        hdr.extend(mask)
+        masked = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+        sock.sendall(bytes(hdr) + masked)
+
+    def handle_msg(text):
+        try:
+            msg = json.loads(text)
+        except Exception:
+            return
+        topic = msg.get("topic", "")
+        payload = msg.get("payload")
+        now = time.time()
+        with lock:
+            state["last_event_ts"] = now
+            if topic == "bridge/state":
+                val = payload.get("state") if isinstance(payload, dict) else payload
+                state["bridge_online"] = 1 if val == "online" else 0
+            elif topic == "bridge/devices" and isinstance(payload, list):
+                state["devices_total"] = sum(1 for d in payload if d.get("type") != "Coordinator")
+            elif topic == "bridge/info" and isinstance(payload, dict):
+                state["permit_join"] = 1 if payload.get("permit_join") else 0
+            elif topic.endswith("/availability"):
+                dev = topic[:-len("/availability")]
+                val = payload.get("state") if isinstance(payload, dict) else payload
+                state["avail"][dev] = 1 if val == "online" else 0
+
+    def ws_loop():
+        while True:
+            sock = None
+            try:
+                sock = socket.create_connection(("127.0.0.1", 8080), timeout=10)
+                key = base64.b64encode(os.urandom(16)).decode()
+                req = (
+                    f"GET /api HTTP/1.1\r\n"
+                    f"Host: 127.0.0.1:8080\r\n"
+                    f"Upgrade: websocket\r\n"
+                    f"Connection: Upgrade\r\n"
+                    f"Sec-WebSocket-Key: {key}\r\n"
+                    f"Sec-WebSocket-Version: 13\r\n\r\n"
+                ).encode()
+                sock.sendall(req)
+                hdr = b""
+                while b"\r\n\r\n" not in hdr:
+                    c = sock.recv(4096)
+                    if not c:
+                        raise EOFError("handshake closed")
+                    hdr += c
+                head, rest = hdr.split(b"\r\n\r\n", 1)
+                if b" 101 " not in head.split(b"\r\n", 1)[0]:
+                    raise RuntimeError(f"bad ws status: {head[:80]}")
+                with lock:
+                    state["ws_connected"] = 1
+                sock.settimeout(60.0)
+                pending = bytearray(rest)
+                frag_buf = bytearray()
+
+                def read_n(n):
+                    while len(pending) < n:
+                        try:
+                            chunk = sock.recv(max(4096, n - len(pending)))
+                        except socket.timeout:
+                            send_ws_frame(sock, 0x9, b"hb")
+                            chunk = sock.recv(max(4096, n - len(pending)))
+                        if not chunk:
+                            raise EOFError("ws eof")
+                        pending.extend(chunk)
+                    out = bytes(pending[:n])
+                    del pending[:n]
+                    return out
+
+                while True:
+                    b1, b2 = read_n(2)
+                    fin = (b1 & 0x80) != 0
+                    opcode = b1 & 0x0F
+                    masked = (b2 & 0x80) != 0
+                    length = b2 & 0x7F
+                    if length == 126:
+                        length = struct.unpack("!H", read_n(2))[0]
+                    elif length == 127:
+                        length = struct.unpack("!Q", read_n(8))[0]
+                    mask_key = read_n(4) if masked else None
+                    data = read_n(length)
+                    if mask_key:
+                        data = bytes(b ^ mask_key[i % 4] for i, b in enumerate(data))
+                    if opcode == 0x8:
+                        break
+                    elif opcode == 0x9:
+                        send_ws_frame(sock, 0xA, data)
+                    elif opcode == 0xA:
+                        continue
+                    elif opcode in (0x0, 0x1):
+                        if opcode == 0x1:
+                            frag_buf.clear()
+                        frag_buf.extend(data)
+                        if fin:
+                            handle_msg(frag_buf.decode("utf-8", errors="replace"))
+                            frag_buf.clear()
+            except Exception as e:
+                print(f"zigbee-health ws reconnect: {e}", flush=True)
+            finally:
+                if sock:
+                    try:
+                        sock.close()
+                    except Exception:
+                        pass
+                with lock:
+                    state["ws_connected"] = 0
+                    state["bridge_online"] = 0
+                time.sleep(3)
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, fmt, *args):
+            pass
+
+        def do_GET(self):
+            with lock:
+                ws = state["ws_connected"]
+                br = state["bridge_online"]
+                tot = state["devices_total"]
+                onl = sum(state["avail"].values())
+                pj = state["permit_join"]
+                ts = state["last_event_ts"]
+            if self.path == "/healthz":
+                ok = (ws == 1 and br == 1)
+                self.send_response(200 if ok else 503)
+                self.send_header("Content-Type", "text/plain")
+                self.end_headers()
+                self.wfile.write(f"ok ws={ws} bridge={br}\n".encode() if ok else f"unhealthy ws={ws} bridge={br}\n".encode())
+            elif self.path == "/metrics":
+                body = (
+                    "# HELP zigbee2mqtt_bridge_online 1 if Zigbee2MQTT coordinator & MQTT bridge is online\n"
+                    "# TYPE zigbee2mqtt_bridge_online gauge\n"
+                    f"zigbee2mqtt_bridge_online {br}\n"
+                    "# HELP zigbee2mqtt_ws_connected 1 if health sidecar is connected to Z2M WebSocket\n"
+                    "# TYPE zigbee2mqtt_ws_connected gauge\n"
+                    f"zigbee2mqtt_ws_connected {ws}\n"
+                    "# HELP zigbee2mqtt_devices_total Total non-coordinator Zigbee devices\n"
+                    "# TYPE zigbee2mqtt_devices_total gauge\n"
+                    f"zigbee2mqtt_devices_total {tot}\n"
+                    "# HELP zigbee2mqtt_devices_online Online Zigbee devices reported by Z2M availability\n"
+                    "# TYPE zigbee2mqtt_devices_online gauge\n"
+                    f"zigbee2mqtt_devices_online {onl}\n"
+                    "# HELP zigbee2mqtt_permit_join 1 if Zigbee permit_join is currently open\n"
+                    "# TYPE zigbee2mqtt_permit_join gauge\n"
+                    f"zigbee2mqtt_permit_join {pj}\n"
+                    "# HELP zigbee2mqtt_last_event_timestamp_seconds Unix timestamp of last Z2M event\n"
+                    "# TYPE zigbee2mqtt_last_event_timestamp_seconds gauge\n"
+                    f"zigbee2mqtt_last_event_timestamp_seconds {ts:.0f}\n"
+                ).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain; version=0.0.4")
+                self.end_headers()
+                self.wfile.write(body)
+            else:
+                self.send_response(404)
+                self.end_headers()
+
+    threading.Thread(target=ws_loop, daemon=True).start()
+    print("zigbee-health listening on :9101 (/healthz, /metrics)", flush=True)
+    ThreadingHTTPServer(("0.0.0.0", 9101), Handler).serve_forever()
+---
+# Automated Nightly S3 Backup Script for Z2M State, Network Key & Coordinator NVRAM Backup
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: zigbee2mqtt-backup-script
+  namespace: smarthome
+data:
+  backup.py: |
+    import datetime, hashlib, hmac, io, os, sys, tarfile, urllib.error, urllib.request, xml.etree.ElementTree as ET
+
+    ENDPOINT = os.environ.get("AWS_ENDPOINT_URL", "http://s3.storage.svc.cluster.local:8333").rstrip("/")
+    REGION = os.environ.get("AWS_REGION", "us-east-1")
+    BUCKET = os.environ.get("S3_BUCKET", "backups-infra-configs")
+    PREFIX = os.environ.get("S3_PREFIX", "zigbee2mqtt")
+    KEEP = int(os.environ.get("KEEP_SNAPSHOTS", "30"))
+    AK = os.environ["AWS_ACCESS_KEY_ID"]
+    SK = os.environ["AWS_SECRET_ACCESS_KEY"]
+
+    def s3_req(method, uri, qs="", body=b"", content_type=None):
+        now = datetime.datetime.now(datetime.timezone.utc)
+        amz_date = now.strftime("%Y%m%dT%H%M%SZ")
+        date_stamp = now.strftime("%Y%m%d")
+        host = ENDPOINT.split("://", 1)[1]
+        payload_hash = hashlib.sha256(body).hexdigest()
+        hdrs = {
+            "host": host,
+            "x-amz-content-sha256": payload_hash,
+            "x-amz-date": amz_date,
+        }
+        if content_type:
+            hdrs["content-type"] = content_type
+        signed_keys = sorted(hdrs.keys())
+        canonical_headers = "".join(f"{k}:{hdrs[k]}\n" for k in signed_keys)
+        signed_headers = ";".join(signed_keys)
+        canonical_req = f"{method}\n{uri}\n{qs}\n{canonical_headers}\n{signed_headers}\n{payload_hash}"
+        scope = f"{date_stamp}/{REGION}/s3/aws4_request"
+        string_to_sign = f"AWS4-HMAC-SHA256\n{amz_date}\n{scope}\n{hashlib.sha256(canonical_req.encode()).hexdigest()}"
+        def sign(k, m): return hmac.new(k, m.encode(), hashlib.sha256).digest()
+        k_signing = sign(sign(sign(sign(("AWS4" + SK).encode(), date_stamp), REGION), "s3"), "aws4_request")
+        sig = hmac.new(k_signing, string_to_sign.encode(), hashlib.sha256).hexdigest()
+        req_hdrs = {k: v for k, v in hdrs.items() if k != "host"}
+        req_hdrs["Authorization"] = f"AWS4-HMAC-SHA256 Credential={AK}/{scope}, SignedHeaders={signed_headers}, Signature={sig}"
+        url = f"{ENDPOINT}{uri}" + (f"?{qs}" if qs else "")
+        req = urllib.request.Request(url, data=(body if method in ("PUT", "POST") else None), headers=req_hdrs, method=method)
+        return urllib.request.urlopen(req, timeout=30)
+
+    # 1. Build & verify in-memory tar.gz of critical Z2M files
+    required = ["configuration.yaml", "database.db", "coordinator_backup.json", "state.json"]
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+        for name in required:
+            full = os.path.join("/app/data", name)
+            if not os.path.exists(full):
+                raise RuntimeError(f"Missing critical Z2M file: {full}")
+            tf.add(full, arcname=name)
+        ext_dir = "/app/data/external_converters"
+        if os.path.isdir(ext_dir) and os.listdir(ext_dir):
+            tf.add(ext_dir, arcname="external_converters")
+    archive = buf.getvalue()
+    # Read-back verify tarball
+    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tf:
+        members = sorted(tf.getnames())
+    if not all(r in members for r in required):
+        raise RuntimeError(f"Archive verification failed: {members}")
+    sha = hashlib.sha256(archive).hexdigest()
+
+    # 2. Ensure bucket exists (409 BucketAlreadyOwnedByYou is ok)
+    try:
+        with s3_req("PUT", f"/{BUCKET}"):
+            pass
+    except urllib.error.HTTPError as e:
+        if e.code not in (200, 409):
+            raise
+
+    # 3. Upload dated snapshot + latest.tar.gz and HEAD-verify size
+    ts = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d-%H%M%S")
+    dated_key = f"{PREFIX}/zigbee2mqtt-{ts}.tar.gz"
+    latest_key = f"{PREFIX}/latest.tar.gz"
+    for key in (dated_key, latest_key):
+        with s3_req("PUT", f"/{BUCKET}/{key}", body=archive, content_type="application/gzip") as resp:
+            if resp.status not in (200, 201):
+                raise RuntimeError(f"PUT {key} failed: {resp.status}")
+        with s3_req("HEAD", f"/{BUCKET}/{key}") as hresp:
+            clen = int(hresp.headers.get("Content-Length", "0"))
+            if clen != len(archive):
+                raise RuntimeError(f"HEAD size mismatch for {key}: got {clen}, expected {len(archive)}")
+
+    # 4. Prune old dated snapshots beyond KEEP
+    with s3_req("GET", f"/{BUCKET}", qs=f"list-type=2&prefix={PREFIX}%2Fzigbee2mqtt-") as lresp:
+        root = ET.fromstring(lresp.read())
+    ns = {"s3": root.tag.split("}")[0].strip("{")} if "}" in root.tag else {}
+    keys = sorted(c.findtext("s3:Key" if ns else "Key", "", ns) for c in root.findall(".//s3:Contents" if ns else ".//Contents", ns))
+    pruned = 0
+    for old_key in keys[:-KEEP]:
+        with s3_req("DELETE", f"/{BUCKET}/{old_key}"):
+            pruned += 1
+    print(f"PASS: Uploaded s3://{BUCKET}/{dated_key} ({len(archive)} bytes, sha256={sha[:16]}, files={len(members)}, kept={min(len(keys), KEEP)}, pruned={pruned})")
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -79,6 +403,8 @@ metadata:
   namespace: smarthome
   labels:
     app.kubernetes.io/name: zigbee2mqtt
+  annotations:
+    reloader.stakater.com/auto: "true"
 spec:
   replicas: 1
   strategy:
@@ -183,13 +509,14 @@ spec:
             initialDelaySeconds: 15
             periodSeconds: 15
             timeoutSeconds: 5
+          # Real radio/bridge liveness check via zigbee-health sidecar (:9101/healthz) — auto-restarts Z2M if USB radio hangs!
           livenessProbe:
             httpGet:
-              path: /
-              port: http
-            initialDelaySeconds: 60
+              path: /healthz
+              port: 9101
+            initialDelaySeconds: 90
             periodSeconds: 30
-            timeoutSeconds: 10
+            timeoutSeconds: 5
             failureThreshold: 5
           securityContext:
             allowPrivilegeEscalation: false
@@ -207,19 +534,134 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /app/data
+        - name: zigbee-health
+          image: docker.io/library/python:3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b
+          command: ["python", "-u", "/scripts/health.py"]
+          ports:
+            - name: metrics
+              containerPort: 9101
+          env:
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          volumeMounts:
+            - name: health-script
+              mountPath: /scripts
+              readOnly: true
       volumes:
         - name: data
           persistentVolumeClaim:
-            claimName: zigbee2mqtt-data
+            claimName: zigbee2mqtt-data-piraeus
         - name: nvram-prune
           configMap:
             name: zigbee2mqtt-nvram-prune
+        - name: health-script
+          configMap:
+            name: zigbee2mqtt-health
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: zigbee2mqtt-backup
+  namespace: smarthome
+spec:
+  schedule: "30 3 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 180
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: zigbee2mqtt-backup
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          priorityClassName: homelab-batch
+          # Co-locate with zigbee2mqtt so both mount RWO piraeus-ha cleanly on the same node (readOnly)
+          affinity:
+            podAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - labelSelector:
+                    matchLabels:
+                      app.kubernetes.io/name: zigbee2mqtt
+                  topologyKey: kubernetes.io/hostname
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 20
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: backup
+              image: docker.io/library/python:3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b
+              command: ["python", "-u", "/scripts/backup.py"]
+              env:
+                - name: PYTHONDONTWRITEBYTECODE
+                  value: "1"
+                - name: AWS_ENDPOINT_URL
+                  value: "http://s3.storage.svc.cluster.local:8333"
+                - name: AWS_REGION
+                  value: "us-east-1"
+                - name: S3_BUCKET
+                  value: "backups-infra-configs"
+                - name: S3_PREFIX
+                  value: "zigbee2mqtt"
+                - name: KEEP_SNAPSHOTS
+                  value: "30"
+              envFrom:
+                - secretRef:
+                    name: zigbee2mqtt-backup-s3
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 25m
+                  memory: 32Mi
+                limits:
+                  memory: 128Mi
+              volumeMounts:
+                - name: data
+                  mountPath: /app/data
+                  readOnly: true
+                - name: backup-script
+                  mountPath: /scripts
+                  readOnly: true
+          volumes:
+            - name: data
+              persistentVolumeClaim:
+                claimName: zigbee2mqtt-data-piraeus
+            - name: backup-script
+              configMap:
+                name: zigbee2mqtt-backup-script
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: zigbee2mqtt
   namespace: smarthome
+  labels:
+    app.kubernetes.io/name: zigbee2mqtt
 spec:
   selector:
     app.kubernetes.io/name: zigbee2mqtt
@@ -227,6 +669,25 @@ spec:
     - name: http
       port: 8080
       targetPort: http
+    - name: metrics
+      port: 9101
+      targetPort: metrics
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: zigbee2mqtt
+  namespace: smarthome
+  labels:
+    release: monitoring
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: zigbee2mqtt
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -264,6 +725,13 @@ spec:
         - ports:
             - port: "8080"
               protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: monitoring
+      toPorts:
+        - ports:
+            - port: "9101"
+              protocol: TCP
   egress:
     - toEndpoints:
         - matchLabels:
@@ -288,4 +756,34 @@ spec:
       toPorts:
         - ports:
             - port: "443"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: zigbee2mqtt-backup-zero-trust
+  namespace: smarthome
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: zigbee2mqtt-backup
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: storage
+            app.kubernetes.io/name: seaweedfs
+            app.kubernetes.io/component: filer
+      toPorts:
+        - ports:
+            - port: "8333"
               protocol: TCP

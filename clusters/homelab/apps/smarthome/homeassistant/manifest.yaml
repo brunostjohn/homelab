@@ -126,6 +126,10 @@ data:
             - light.awtrix_ae845c_indicator_1
             - light.awtrix_ae845c_indicator_2
             - light.awtrix_ae845c_indicator_3
+            - light.bathroom_lights
+            - light.kitchen_lights
+            - light.hall_lights
+            - light.living_room_lights
 
     rest_command:
       zefir_words_wordonly:
