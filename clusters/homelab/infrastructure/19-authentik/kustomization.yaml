@@ -13,3 +13,4 @@ helmCharts:
 resources:
   - httproute.yaml
   - netpol.yaml
+  - referencegrant.yaml

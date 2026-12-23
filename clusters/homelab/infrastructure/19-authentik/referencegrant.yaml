@@ -1,0 +1,24 @@
+# Allow Envoy Gateway HTTPRoutes and SecurityPolicies in app namespaces to reach Authentik's embedded forward-auth outpost
+apiVersion: gateway.networking.k8s.io/v1
+kind: ReferenceGrant
+metadata:
+  name: allow-authentik-forwardauth
+  namespace: identity
+spec:
+  from:
+    - group: gateway.envoyproxy.io
+      kind: SecurityPolicy
+      namespace: ai
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      namespace: ai
+    - group: gateway.envoyproxy.io
+      kind: SecurityPolicy
+      namespace: tools
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      namespace: tools
+  to:
+    - group: ""
+      kind: Service
+      name: authentik-server
