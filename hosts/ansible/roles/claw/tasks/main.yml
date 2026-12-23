@@ -1,0 +1,41 @@
+---
+- name: Ensure nftables is installed
+  ansible.builtin.apt:
+    name: nftables
+    state: present
+
+- name: Ensure /etc/nftables.d exists
+  ansible.builtin.file:
+    path: /etc/nftables.d
+    state: directory
+    mode: "0755"
+
+- name: Deploy Rakazo sandbox egress-lock nftables ruleset
+  ansible.builtin.copy:
+    src: "{{ homelab_repo_root }}/hosts/claw/nftables-sandbox-lock.nft"
+    dest: /etc/nftables.d/claw-sandbox-lock.nft
+    mode: "0644"
+  register: claw_nft_rules
+
+- name: Ensure /etc/nftables.conf includes /etc/nftables.d/*.nft
+  ansible.builtin.lineinfile:
+    path: /etc/nftables.conf
+    line: 'include "/etc/nftables.d/*.nft"'
+    create: true
+    mode: "0644"
+  register: claw_nft_inc
+
+- name: Apply claw sandbox nftables table when changed
+  when: claw_nft_rules.changed or claw_nft_inc.changed
+  ansible.builtin.shell: |
+    nft delete table inet claw_sandbox_guard 2>/dev/null || true
+    nft -f /etc/nftables.d/claw-sandbox-lock.nft
+  args:
+    executable: /bin/bash
+  changed_when: true
+
+- name: Ensure nftables service is enabled
+  ansible.builtin.systemd:
+    name: nftables
+    enabled: true
+    state: started

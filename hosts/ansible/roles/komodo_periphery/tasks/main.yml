@@ -1,0 +1,46 @@
+---
+- name: Ensure Komodo Periphery directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - "{{ komodo_periphery_root_dir }}"
+    - "{{ komodo_periphery_root_dir }}/keys"
+    - /etc/komodo-periphery
+
+- name: Pin Komodo Core public key for Periphery authentication
+  ansible.builtin.copy:
+    dest: "{{ komodo_periphery_root_dir }}/keys/core.pub"
+    mode: "0644"
+    content: "{{ komodo_core_pubkey }}\n"
+
+- name: Check if komodo-periphery container is already running
+  ansible.builtin.command:
+    cmd: docker inspect -f '{{ '{{.State.Running}}|{{.Config.Image}}' }}' komodo-periphery
+  register: periphery_state
+  changed_when: false
+  failed_when: false
+
+- name: Deploy or recreate komodo-periphery container
+  when: periphery_state.rc != 0 or periphery_state.stdout != ('true|' + komodo_periphery_image)
+  ansible.builtin.shell: |
+    set -euo pipefail
+    docker rm -f komodo-periphery >/dev/null 2>&1 || true
+    docker run -d \
+      --name komodo-periphery \
+      --restart unless-stopped \
+      --network host \
+      -e TZ=Europe/Dublin \
+      -e PERIPHERY_PORT=8120 \
+      -e PERIPHERY_SSL_ENABLED=true \
+      -e PERIPHERY_ROOT_DIRECTORY="{{ komodo_periphery_root_dir }}" \
+      -e PERIPHERY_INCLUDE_DISK_MOUNTS=/etc/hostname \
+      -e PERIPHERY_CORE_PUBLIC_KEYS="file:{{ komodo_periphery_root_dir }}/keys/core.pub" \
+      -v /var/run/docker.sock:/var/run/docker.sock \
+      -v /proc:/proc \
+      -v "{{ komodo_periphery_root_dir }}:{{ komodo_periphery_root_dir }}" \
+      -v /etc/komodo-periphery:/config \
+      "{{ komodo_periphery_image }}"
+  args:
+    executable: /bin/bash

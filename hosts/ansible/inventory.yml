@@ -1,0 +1,91 @@
+# Declarative inventory for all 7 non-Talos Linux hosts (Proxmox, Liferaft Pis, Agent VMs)
+# Kubernetes nodes (t1-t4) are immutable Talos managed via `talos/` + Argo CD.
+all:
+  vars:
+    homelab_repo_root: "{{ playbook_dir }}/../.."
+    komodo_core_pubkey: "MCowBQYDK2VuAyEAc9SbW1KlUsY3m0gSXS1/rSCWV+DICImqstn8y1qIZ2c=.28APolILuHEVcSlgh7RB34lo/nQRx0Ht9mPaLHnH0a8="
+    komodo_periphery_image: "ghcr.io/moghtech/komodo-periphery:2.4.0"
+
+  children:
+    proxmox:
+      vars:
+        ansible_user: root
+        unattended_use_origins_pattern: true
+        unattended_origins:
+          - "origin=Debian,codename=${distro_codename}"
+          - "origin=Debian,codename=${distro_codename}-security"
+          - "origin=Debian,codename=${distro_codename}-updates"
+          - "origin=Proxmox,codename=${distro_codename}"
+        # Bare-metal Proxmox nodes chainload NVMe via Clover; keep kernel reboots intentional
+        unattended_auto_reboot: false
+      hosts:
+        s1:
+          ansible_host: 10.0.0.11
+        s2:
+          ansible_host: 10.0.0.12
+        s3:
+          ansible_host: 10.0.0.13
+
+    liferaft:
+      vars:
+        ansible_user: root
+        unattended_use_origins_pattern: true
+        unattended_origins:
+          - "origin=Debian,codename=${distro_codename}"
+          - "origin=Debian,codename=${distro_codename}-security"
+          - "origin=Debian,codename=${distro_codename}-updates"
+          - "origin=Docker"
+          - "origin=Tailscale"
+          - "origin=Raspberry Pi Foundation"
+          - "origin=DietPi"
+        unattended_auto_reboot: true
+        komodo_periphery_root_dir: "/opt/liferaft"
+      hosts:
+        pi-1:
+          ansible_host: 10.0.10.51
+          unattended_reboot_time: "04:30"
+        pi-2:
+          ansible_host: 10.0.10.52
+          unattended_reboot_time: "05:00"
+
+    agents:
+      children:
+        claw_hosts:
+          hosts:
+            claw:
+              ansible_host: 10.0.194.215
+              ansible_user: brunostjohn
+              ansible_become: true
+              unattended_use_origins_pattern: true
+              unattended_origins:
+                - "origin=Debian,codename=${distro_codename}"
+                - "origin=Debian,codename=${distro_codename}-security"
+                - "origin=Debian,codename=${distro_codename}-updates"
+                - "origin=Docker"
+                - "origin=cloudsmith/caddy/stable"
+                - "origin=Google LLC"
+              unattended_auto_reboot: true
+              unattended_reboot_time: "04:15"
+              komodo_periphery_root_dir: "/opt/komodo"
+
+        forge_hosts:
+          hosts:
+            forge:
+              ansible_host: 10.0.15.20
+              ansible_user: bruno
+              ansible_become: true
+              forge_user: bruno
+              unattended_use_origins_pattern: false
+              unattended_origins:
+                - "${distro_id}:${distro_codename}"
+                - "${distro_id}:${distro_codename}-security"
+                - "${distro_id}:${distro_codename}-updates"
+                - "${distro_id}:${distro_codename}-backports"
+                - "Docker:${distro_codename}"
+                - "Tailscale:*"
+                - "Superlogical:*"
+                - "gh:*"
+                - ". nodistro:*"
+              unattended_auto_reboot: true
+              unattended_reboot_time: "04:00"
+              komodo_periphery_root_dir: "/opt/komodo"

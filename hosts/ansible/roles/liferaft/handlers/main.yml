@@ -1,0 +1,14 @@
+---
+- name: Restart liferaft-blocky
+  ansible.builtin.command: docker restart liferaft-blocky
+  changed_when: true
+
+- name: Restart liferaft-gatus
+  ansible.builtin.command: docker restart liferaft-gatus
+  changed_when: true
+
+- name: Reconcile liferaft compose
+  ansible.builtin.command:
+    cmd: docker compose up -d
+    chdir: /opt/liferaft
+  changed_when: true

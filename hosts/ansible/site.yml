@@ -1,0 +1,30 @@
+---
+# Master declarative fleet playbook for all 7 non-Talos Linux hosts
+# Run: just hosts-diff [limit]  |  just hosts-apply [limit]
+
+- name: Shared baseline (unattended-upgrades) across all Linux hosts
+  hosts: all
+  become: true
+  roles:
+    - unattended_upgrades
+
+- name: Liferaft HA Raspberry Pis (Blocky DNS, Gatus, UPS, Komodo Periphery)
+  hosts: liferaft
+  become: true
+  roles:
+    - liferaft
+    - komodo_periphery
+
+- name: Claw Rakazo Sandbox VM (nftables guard + Komodo Periphery)
+  hosts: claw_hosts
+  become: true
+  roles:
+    - claw
+    - komodo_periphery
+
+- name: Forge Dedicated Dev & Agent VM (toolchains, Bazel, Rex/T3/Capy/Devin, Komodo Periphery)
+  hosts: forge_hosts
+  become: true
+  roles:
+    - forge
+    - komodo_periphery

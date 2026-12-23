@@ -1,0 +1,122 @@
+---
+- name: Install base dev & ops packages on forge
+  ansible.builtin.apt:
+    name:
+      - qemu-guest-agent
+      - build-essential
+      - clang
+      - lld
+      - lldb
+      - cmake
+      - ninja-build
+      - pkg-config
+      - libssl-dev
+      - git
+      - tmux
+      - ripgrep
+      - fd-find
+      - fzf
+      - jq
+      - curl
+      - wget
+      - unzip
+      - direnv
+      - zstd
+      - htop
+      - btop
+      - ca-certificates
+      - gnupg
+      - lsb-release
+      - apt-transport-https
+      - python3
+      - python3-pip
+      - python3-venv
+      - netcat-openbsd
+      - dnsutils
+      - iputils-ping
+    state: present
+    update_cache: true
+    cache_valid_time: 86400
+
+- name: Ensure qemu-guest-agent and docker are enabled
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop:
+    - qemu-guest-agent
+    - docker
+    - tailscaled
+
+- name: Ensure fd symlink exists
+  ansible.builtin.file:
+    src: /usr/bin/fdfind
+    dest: /usr/local/bin/fd
+    state: link
+
+- name: Ensure forge user belongs to docker group
+  ansible.builtin.user:
+    name: "{{ forge_user }}"
+    groups: docker
+    append: true
+
+- name: Deploy global /etc/bazel.bazelrc (Buildbarn 10.0.30.22:8980)
+  ansible.builtin.copy:
+    src: "{{ homelab_repo_root }}/hosts/forge/bazel.bazelrc"
+    dest: /etc/bazel.bazelrc
+    mode: "0644"
+
+- name: Ensure forge user config directories exist
+  ansible.builtin.file:
+    path: "/home/{{ forge_user }}/{{ item }}"
+    state: directory
+    owner: "{{ forge_user }}"
+    group: "{{ forge_user }}"
+    mode: "0755"
+  loop:
+    - .local/bin
+    - Projects
+    - .config/bazel
+    - .config/devin
+    - .config/cliproxy
+    - .config/systemd/user
+
+- name: Deploy declarative ~/.profile.d-forge
+  ansible.builtin.copy:
+    src: "{{ homelab_repo_root }}/hosts/forge/profile.d-forge"
+    dest: "/home/{{ forge_user }}/.profile.d-forge"
+    owner: "{{ forge_user }}"
+    group: "{{ forge_user }}"
+    mode: "0644"
+
+- name: Source ~/.profile.d-forge from .bashrc and .profile
+  ansible.builtin.lineinfile:
+    path: "/home/{{ forge_user }}/{{ item }}"
+    line: 'source "$HOME/.profile.d-forge"'
+    create: true
+    owner: "{{ forge_user }}"
+    group: "{{ forge_user }}"
+    mode: "0644"
+  loop:
+    - .bashrc
+    - .profile
+
+- name: Ensure systemd lingering is enabled for forge user
+  ansible.builtin.command:
+    cmd: "loginctl enable-linger {{ forge_user }}"
+    creates: "/var/lib/systemd/linger/{{ forge_user }}"
+
+- name: Install user-level toolchains and agent CLIs (idempotent)
+  become: true
+  become_user: "{{ forge_user }}"
+  ansible.builtin.shell: |
+    set -euo pipefail
+    [ -x "$HOME/.cargo/bin/rustc" ] || curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --component clippy,rustfmt,rust-analyzer
+    [ -x "$HOME/.bun/bin/bun" ] || curl -fsSL https://bun.sh/install | bash
+    [ -x "$HOME/.local/bin/uv" ] || curl -LsSf https://astral.sh/uv/install.sh | sh
+    [ -x "$HOME/.local/bin/t3" ] || command -v t3 >/dev/null 2>&1 || curl -fsSL https://t3.codes/install.sh | sh
+    [ -x "$HOME/.capy/bin/capy" ] || curl -fsSL https://downloads.capy.ai/stable/dock/install.sh | sh
+    [ -x "$HOME/.local/bin/devin" ] || (curl -fsSL https://cli.devin.ai/install.sh | bash || true)
+  args:
+    executable: /bin/bash
+  changed_when: false
