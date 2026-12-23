@@ -12,12 +12,19 @@ spec:
     - name: homelab.critical
       rules:
         - alert: HomelabSmartHomeDown
-          expr: kube_deployment_status_replicas_available{namespace="smarthome",deployment=~"homeassistant|zigbee2mqtt|mosquitto"} == 0
+          expr: kube_deployment_status_replicas_available{namespace="smarthome",deployment=~"homeassistant|zigbee2mqtt"} == 0
           for: 2m
           labels:
             severity: critical
           annotations:
             summary: "Smart Home service {{ $labels.deployment }} has 0 ready pods!"
+        - alert: HomelabMqttClusterDegraded
+          expr: kube_statefulset_status_replicas_ready{namespace="smarthome",statefulset="emqx"} < 2
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "EMQX MQTT cluster has fewer than 2/3 ready nodes!"
         - alert: HomelabIdentityDown
           expr: kube_deployment_status_replicas_available{namespace="identity",deployment=~"authentik-server|vaultwarden"} == 0
           for: 2m
