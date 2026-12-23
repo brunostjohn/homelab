@@ -26,3 +26,15 @@ resources:
   - exporters.yaml
   - infra-monitors.yaml
   - httproute.yaml
+
+patches:
+  - target:
+      kind: ConfigMap
+      labelSelector: "app=kube-prometheus-stack-grafana,grafana_dashboard=1"
+    patch: |-
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: placeholder
+        annotations:
+          grafana_folder: "99 - Kubernetes Internals"

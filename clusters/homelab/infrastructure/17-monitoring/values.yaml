@@ -98,7 +98,7 @@ grafana:
       enabled: true
       label: grafana_dashboard
       labelValue: "1"
-      defaultFolderName: "99 - Kubernetes Internals"
+      folder: /tmp/dashboards
       folderAnnotation: grafana_folder
       provider:
         foldersFromFilesStructure: true
