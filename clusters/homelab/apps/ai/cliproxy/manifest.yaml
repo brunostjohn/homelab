@@ -252,13 +252,19 @@ spec:
             - name: TZ
               value: "Europe/Dublin"
           readinessProbe:
-            tcpSocket:
-              port: 8318
+            exec:
+              command:
+                - /bin/bash
+                - -c
+                - "exec 3<>/dev/tcp/127.0.0.1/8318"
             initialDelaySeconds: 3
             periodSeconds: 10
           livenessProbe:
-            tcpSocket:
-              port: 8318
+            exec:
+              command:
+                - /bin/bash
+                - -c
+                - "exec 3<>/dev/tcp/127.0.0.1/8318"
             initialDelaySeconds: 10
             periodSeconds: 20
           securityContext:
