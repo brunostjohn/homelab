@@ -1,166 +1,121 @@
-# Mosquitto MQTT Broker (Tier-1 Critical, rootless UID 1883, readOnlyRootFilesystem, piraeus-ha 1Gi persistence, auth + per-user ACLs, LAN LoadBalancer 10.0.30.21:1883)
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: mosquitto-data
-  namespace: smarthome
-  annotations:
-    argocd.argoproj.io/sync-options: Prune=false
-spec:
-  accessModes: ["ReadWriteOnce"]
-  storageClassName: piraeus-ha
-  resources:
-    requests:
-      storage: 1Gi
+# 3-Node Clustered EMQX 5.8.8 MQTT Broker (Tier-1 Critical HA, drop-in replacement for single-pod Mosquitto)
+# - 3 Mria core replicas spread strictly across t1/t2/t3 on local-path NVMe (survives node & TrueNAS outages!)
+# - Disk-backed Mria-replicated retained messages (homeassistant/# & zigbee2mqtt/# survive ANY pod/node failure!)
+# - Static StatefulSet DNS clustering (zero K8s API access -> automountServiceAccountToken: false)
+# - Built-in salted SHA-256 authentication + strict per-user Erlang ACLs (zero anonymous access)
+# - Drop-in Service/mosquitto on 10.0.30.21:1883 + mosquitto.smarthome.svc.cluster.local:1883
 ---
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: mosquitto-config
+  name: emqx-config
   namespace: smarthome
 data:
-  mosquitto.conf: |
-    listener 1883 0.0.0.0
-    allow_anonymous false
-    password_file /mosquitto/data/passwd
-    acl_file /mosquitto/data/acl.conf
+  emqx.conf: |
+    node {
+      data_dir = "/opt/emqx/data"
+    }
 
-    persistence true
-    persistence_location /mosquitto/data/
-    autosave_interval 300
-    autosave_on_changes true
-    max_queued_messages 10000
-    max_packet_size 10485760
+    cluster {
+      name = "homelab-mqtt"
+      discovery_strategy = static
+      autoheal = 15s
+      autoclean = 24h
+      static {
+        seeds = [
+          "emqx@emqx-0.emqx-headless.smarthome.svc.cluster.local",
+          "emqx@emqx-1.emqx-headless.smarthome.svc.cluster.local",
+          "emqx@emqx-2.emqx-headless.smarthome.svc.cluster.local"
+        ]
+      }
+    }
 
-    log_dest stdout
-    log_type error
-    log_type warning
-    log_type notice
-    connection_messages true
+    retainer {
+      enable = true
+      max_payload_size = "10MB"
+      backend {
+        type = built_in_database
+        storage_type = disc
+        max_retained_messages = 10000
+      }
+    }
+
+    authentication = [
+      {
+        mechanism = "password_based"
+        backend = "built_in_database"
+        user_id_type = "username"
+        enable = true
+        password_hash_algorithm {
+          name = "sha256"
+          salt_position = "suffix"
+        }
+        bootstrap_file = "/opt/emqx/etc/auth/users.csv"
+        bootstrap_type = "hash"
+      }
+    ]
+
+    authorization {
+      no_match = "deny"
+      deny_action = "ignore"
+      sources = [
+        {
+          type = "file"
+          enable = true
+          path = "/opt/emqx/etc/acl-rules/acl.conf"
+        }
+      ]
+    }
+
+    dashboard {
+      listeners.http {
+        bind = 18083
+      }
+    }
+
+    log {
+      console {
+        level = warning
+      }
+    }
   acl.conf: |
-    # Home Assistant: full broker access for MQTT discovery & control
-    user homeassistant
-    topic readwrite #
+    %% Home Assistant: full broker access for MQTT discovery & control
+    {allow, {username, "homeassistant"}, all, ["#"]}.
 
-    # Zigbee2MQTT: strictly scoped to zigbee2mqtt/# and HA discovery/status
-    user zigbee2mqtt
-    topic readwrite zigbee2mqtt/#
-    topic readwrite homeassistant/#
+    %% Zigbee2MQTT: strictly scoped to zigbee2mqtt/# and HA discovery/status
+    {allow, {username, "zigbee2mqtt"}, all, ["zigbee2mqtt/#", "homeassistant/#"]}.
 
-    # LAN/IoT devices (AWTRIX, desktop media player): CANNOT touch zigbee2mqtt/#
-    user iot
-    topic readwrite awtrix_676570/#
-    topic readwrite awtrix_ae845c/#
-    topic readwrite lnxlink/#
-    topic readwrite homeassistant/#
+    %% LAN/IoT devices (AWTRIX, desktop media player): CANNOT touch zigbee2mqtt/#
+    {allow, {username, "iot"}, all, ["awtrix_676570/#", "awtrix_ae845c/#", "lnxlink/#", "homeassistant/#"]}.
+
+    %% Default deny
+    {deny, all}.
 ---
-apiVersion: apps/v1
-kind: Deployment
+apiVersion: v1
+kind: Service
 metadata:
-  name: mosquitto
+  name: emqx-headless
   namespace: smarthome
-  labels:
-    app.kubernetes.io/name: mosquitto
-  annotations:
-    reloader.stakater.com/auto: "true"
 spec:
-  replicas: 1
-  strategy:
-    type: Recreate
+  clusterIP: None
+  publishNotReadyAddresses: true
   selector:
-    matchLabels:
-      app.kubernetes.io/name: mosquitto
-  template:
-    metadata:
-      labels:
-        app.kubernetes.io/name: mosquitto
-    spec:
-      automountServiceAccountToken: false
-      priorityClassName: homelab-critical
-      terminationGracePeriodSeconds: 30
-      nodeSelector:
-        homelab.zefirsroyal.cloud/storage-piraeus: "true"
-      securityContext:
-        runAsNonRoot: true
-        runAsUser: 1883
-        runAsGroup: 1883
-        fsGroup: 1883
-        fsGroupChangePolicy: OnRootMismatch
-        seccompProfile:
-          type: RuntimeDefault
-      initContainers:
-        - name: ensure-passwd-file
-          image: docker.io/eclipse-mosquitto:2.0.23
-          command:
-            - /bin/sh
-            - -ec
-            - |
-              if [ ! -f /mosquitto/data/passwd ]; then touch /mosquitto/data/passwd && chmod 0600 /mosquitto/data/passwd; fi
-              cp /mosquitto/config-ro/acl.conf /mosquitto/data/acl.conf && chmod 0600 /mosquitto/data/acl.conf
-          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop: ["ALL"]
-          resources:
-            requests:
-              cpu: 10m
-              memory: 16Mi
-            limits:
-              memory: 32Mi
-          volumeMounts:
-            - name: config
-              mountPath: /mosquitto/config-ro
-              readOnly: true
-            - name: data
-              mountPath: /mosquitto/data
-      containers:
-        - name: mosquitto
-          image: docker.io/eclipse-mosquitto:2.0.23
-          command: ["mosquitto", "-c", "/mosquitto/config/mosquitto.conf"]
-          ports:
-            - name: mqtt
-              containerPort: 1883
-          readinessProbe:
-            tcpSocket:
-              port: mqtt
-            periodSeconds: 10
-          livenessProbe:
-            tcpSocket:
-              port: mqtt
-            periodSeconds: 20
-          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop: ["ALL"]
-          resources:
-            requests:
-              cpu: 100m
-              memory: 128Mi
-            limits:
-              cpu: "1"
-              memory: 512Mi
-          volumeMounts:
-            - name: config
-              mountPath: /mosquitto/config
-              readOnly: true
-            - name: data
-              mountPath: /mosquitto/data
-            - name: log
-              mountPath: /mosquitto/log
-      volumes:
-        - name: config
-          configMap:
-            name: mosquitto-config
-        - name: data
-          persistentVolumeClaim:
-            claimName: mosquitto-data
-        - name: log
-          emptyDir:
-            sizeLimit: 64Mi
+    app.kubernetes.io/name: emqx
+  ports:
+    - name: mqtt
+      port: 1883
+      targetPort: mqtt
+    - name: erlang-dist
+      port: 4370
+      targetPort: erlang-dist
+    - name: gen-rpc
+      port: 5369
+      targetPort: gen-rpc
+    - name: dashboard
+      port: 18083
+      targetPort: dashboard
 ---
+# Drop-in LoadBalancer & internal DNS alias (mosquitto.smarthome.svc.cluster.local & 10.0.30.21:1883)
 apiVersion: v1
 kind: Service
 metadata:
@@ -171,28 +126,262 @@ metadata:
 spec:
   type: LoadBalancer
   selector:
-    app.kubernetes.io/name: mosquitto
+    app.kubernetes.io/name: emqx
   ports:
     - name: mqtt
       port: 1883
       targetPort: mqtt
 ---
+apiVersion: v1
+kind: Service
+metadata:
+  name: emqx-dashboard
+  namespace: smarthome
+  labels:
+    app.kubernetes.io/name: emqx
+spec:
+  selector:
+    app.kubernetes.io/name: emqx
+  ports:
+    - name: dashboard
+      port: 18083
+      targetPort: dashboard
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: emqx-dashboard
+  namespace: smarthome
+spec:
+  parentRefs:
+    - name: internal-gateway
+      namespace: networking
+      sectionName: https-infra
+  hostnames:
+    - "mqtt.infra.zefirsroyal.cloud"
+  rules:
+    - backendRefs:
+        - name: emqx-dashboard
+          port: 18083
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: emqx
+  namespace: smarthome
+  labels:
+    app.kubernetes.io/name: emqx
+  annotations:
+    reloader.stakater.com/auto: "true"
+spec:
+  serviceName: emqx-headless
+  replicas: 3
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: emqx
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: emqx
+    spec:
+      automountServiceAccountToken: false
+      priorityClassName: homelab-critical
+      terminationGracePeriodSeconds: 30
+      nodeSelector:
+        homelab.zefirsroyal.cloud/storage-piraeus: "true"
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: emqx
+              topologyKey: kubernetes.io/hostname
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: emqx
+          image: docker.io/emqx/emqx:5.8.8
+          ports:
+            - name: mqtt
+              containerPort: 1883
+            - name: erlang-dist
+              containerPort: 4370
+            - name: gen-rpc
+              containerPort: 5369
+            - name: dashboard
+              containerPort: 18083
+          env:
+            - name: TZ
+              value: Europe/Dublin
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: EMQX_NODE__NAME
+              value: "emqx@$(POD_NAME).emqx-headless.smarthome.svc.cluster.local"
+            - name: EMQX_NODE__ROLE
+              value: "core"
+            - name: EMQX_NODE__COOKIE
+              valueFrom:
+                secretKeyRef:
+                  name: emqx-auth
+                  key: NODE_COOKIE
+            - name: EMQX_DASHBOARD__DEFAULT_USERNAME
+              value: "admin"
+            - name: EMQX_DASHBOARD__DEFAULT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: emqx-auth
+                  key: DASHBOARD_PASSWORD
+          startupProbe:
+            httpGet:
+              path: /status
+              port: dashboard
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /status
+              port: dashboard
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /status
+              port: dashboard
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 768Mi
+          volumeMounts:
+            - name: emqx-data
+              mountPath: /opt/emqx/data
+            - name: emqx-log
+              mountPath: /opt/emqx/log
+            - name: emqx-config
+              mountPath: /opt/emqx/etc/emqx.conf
+              subPath: emqx.conf
+              readOnly: true
+            - name: emqx-config
+              mountPath: /opt/emqx/etc/acl-rules/acl.conf
+              subPath: acl.conf
+              readOnly: true
+            - name: emqx-auth
+              mountPath: /opt/emqx/etc/auth
+              readOnly: true
+      volumes:
+        - name: emqx-log
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: emqx-config
+          configMap:
+            name: emqx-config
+        - name: emqx-auth
+          secret:
+            secretName: emqx-auth
+            defaultMode: 0400
+            items:
+              - key: users.csv
+                path: users.csv
+  volumeClaimTemplates:
+    - metadata:
+        name: emqx-data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: local-path
+        resources:
+          requests:
+            storage: 2Gi
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: emqx-pdb
+  namespace: smarthome
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: emqx
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: emqx
+  namespace: smarthome
+  labels:
+    release: monitoring
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: emqx
+  endpoints:
+    - port: dashboard
+      path: /api/v5/prometheus/stats
+      interval: 30s
+---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
-  name: mosquitto-zero-trust
+  name: emqx-zero-trust
   namespace: smarthome
 spec:
   endpointSelector:
     matchLabels:
-      app.kubernetes.io/name: mosquitto
+      app.kubernetes.io/name: emqx
   ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: smarthome
+            app.kubernetes.io/name: emqx
+      toPorts:
+        - ports:
+            - port: "4369"
+              protocol: TCP
+            - port: "4370"
+              protocol: TCP
+            - port: "5369"
+              protocol: TCP
+            - port: "5370"
+              protocol: TCP
+            - port: "18083"
+              protocol: TCP
     - fromEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: smarthome
       toPorts:
         - ports:
             - port: "1883"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: networking
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: monitoring
+      toPorts:
+        - ports:
+            - port: "18083"
               protocol: TCP
     - fromCIDR:
         - 10.3.0.0/16
@@ -211,4 +400,20 @@ spec:
             - port: "53"
               protocol: UDP
             - port: "53"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: smarthome
+            app.kubernetes.io/name: emqx
+      toPorts:
+        - ports:
+            - port: "4369"
+              protocol: TCP
+            - port: "4370"
+              protocol: TCP
+            - port: "5369"
+              protocol: TCP
+            - port: "5370"
+              protocol: TCP
+            - port: "18083"
               protocol: TCP

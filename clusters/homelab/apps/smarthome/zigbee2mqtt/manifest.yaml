@@ -166,6 +166,9 @@ spec:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: smarthome
             app.kubernetes.io/name: mosquitto
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: smarthome
+            app.kubernetes.io/name: emqx
       toPorts:
         - ports:
             - port: "1883"

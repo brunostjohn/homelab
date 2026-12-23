@@ -54,6 +54,7 @@ customDNS:
     s3.infra.zefirsroyal.cloud: 10.0.30.10
     argocd.infra.zefirsroyal.cloud: 10.0.30.10
     grafana.infra.zefirsroyal.cloud: 10.0.30.10
+    mqtt.infra.zefirsroyal.cloud: 10.0.30.10
     # Explicit public DMZ subdomains resolved directly on LAN/Tailnet (no hairpin!)
     i.zefirsroyal.cloud: 10.50.0.10
     go.zefirsroyal.cloud: 10.50.0.10
