@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /var/lib/prometheus/node-exporter
+OUT="/var/lib/prometheus/node-exporter/truenas_smart.prom"
+TMP="${OUT}.tmp.$$"
+
+if ! qm status {{ truenas_vmid }} 2>/dev/null | grep -q running; then
+  exit 0
+fi
+
+RAW=$(qm guest exec {{ truenas_vmid }} --timeout 45 -- python3 -c '{% raw %}
+import subprocess, json, glob, os, sys
+host = sys.argv[1]
+
+def esc(v):
+    return str(v or "").replace("\\", "\\\\").replace("\"", "\\\"").strip()
+
+lines = [
+    "# HELP truenas_disk_smart_healthy Physical disk SMART overall health (1=PASSED, 0=FAILED)",
+    "# TYPE truenas_disk_smart_healthy gauge",
+    "# HELP truenas_disk_temperature_celsius Physical disk temperature in Celsius",
+    "# TYPE truenas_disk_temperature_celsius gauge",
+    "# HELP truenas_disk_reallocated_sectors Reallocated sectors (ATA 5) or grown defects (SAS)",
+    "# TYPE truenas_disk_reallocated_sectors gauge",
+    "# HELP truenas_disk_pending_sectors Current pending unreadable sectors (ATA 197)",
+    "# TYPE truenas_disk_pending_sectors gauge",
+    "# HELP truenas_disk_uncorrectable_sectors Offline uncorrectable (ATA 198) or SAS uncorrected errors",
+    "# TYPE truenas_disk_uncorrectable_sectors gauge",
+    "# HELP truenas_disk_udma_crc_errors UDMA CRC cable/HBA interface errors (ATA 199)",
+    "# TYPE truenas_disk_udma_crc_errors gauge",
+    "# HELP truenas_disk_power_on_hours Physical disk power-on hours",
+    "# TYPE truenas_disk_power_on_hours gauge",
+]
+
+for dev in sorted(glob.glob("/dev/sd[a-z]")):
+    name = os.path.basename(dev)
+    model_path = f"/sys/block/{name}/device/model"
+    sys_model = open(model_path).read().strip() if os.path.exists(model_path) else ""
+    if "QEMU" in sys_model.upper():
+        continue
+    r = subprocess.run(["smartctl", "-j", "-H", "-A", "-i", "-l", "error", dev], capture_output=True, text=True)
+    if not r.stdout:
+        continue
+    try:
+        j = json.loads(r.stdout)
+    except Exception:
+        continue
+    proto = esc((j.get("device") or {}).get("protocol") or "unknown").lower()
+    model = esc(j.get("model_name") or j.get("scsi_product") or sys_model or "unknown")
+    serial = esc(j.get("serial_number") or "unknown")
+    healthy = 1 if (j.get("smart_status") or {}).get("passed") else 0
+    temp = (j.get("temperature") or {}).get("current")
+    poh = (j.get("power_on_time") or {}).get("hours")
+
+    realloc = pending = uncorr = crc = 0
+    if "ata_smart_attributes" in j:
+        for attr in j["ata_smart_attributes"].get("table") or []:
+            aid = attr.get("id")
+            val = (attr.get("raw") or {}).get("value", 0)
+            if aid == 5: realloc = int(val)
+            elif aid == 197: pending = int(val)
+            elif aid == 198: uncorr = int(val)
+            elif aid == 199: crc = int(val)
+    else:
+        realloc = int(j.get("scsi_grown_defect_list") or 0)
+        el = j.get("scsi_error_counter_log") or {}
+        uncorr = int(((el.get("read") or {}).get("total_uncorrected_errors") or 0)) + \
+                 int(((el.get("write") or {}).get("total_uncorrected_errors") or 0))
+
+    lbl = f"host=\"{host}\",disk=\"{name}\",model=\"{model}\",serial=\"{serial}\",protocol=\"{proto}\""
+    lines.append(f"truenas_disk_smart_healthy{{{lbl}}} {healthy}")
+    if temp is not None:
+        lines.append(f"truenas_disk_temperature_celsius{{{lbl}}} {temp}")
+    lines.append(f"truenas_disk_reallocated_sectors{{{lbl}}} {realloc}")
+    lines.append(f"truenas_disk_pending_sectors{{{lbl}}} {pending}")
+    lines.append(f"truenas_disk_uncorrectable_sectors{{{lbl}}} {uncorr}")
+    lines.append(f"truenas_disk_udma_crc_errors{{{lbl}}} {crc}")
+    if poh is not None:
+        lines.append(f"truenas_disk_power_on_hours{{{lbl}}} {poh}")
+
+print("\n".join(lines))
+{% endraw %}' "{{ truenas_label }}" 2>/dev/null | jq -r '."out-data" // empty')
+
+if [ -n "$RAW" ]; then
+  printf "%s\n" "$RAW" > "$TMP"
+  mv "$TMP" "$OUT"
+fi
