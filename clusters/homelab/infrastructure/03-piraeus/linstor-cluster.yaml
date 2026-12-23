@@ -43,6 +43,14 @@ metadata:
 spec:
   nodeSelector:
     homelab.zefirsroyal.cloud/storage-piraeus: "true"
+  # Run linstor-csi-node on all Linux nodes (including bare-metal t4) so non-satellite nodes
+  # can mount ReadWriteMany piraeus-ha volumes exported by linstor-csi-nfs-server on t1/t2.
+  csiNode:
+    podTemplate:
+      spec:
+        nodeSelector:
+          $patch: replace
+          kubernetes.io/os: linux
   internalTLS:
     certManager:
       name: linstor-ca
