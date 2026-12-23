@@ -26,6 +26,15 @@ spec:
         path: "{{.path.path}}"
       destination:
         server: https://kubernetes.default.svc
+      ignoreDifferences:
+        - group: apps
+          kind: Deployment
+          managedFieldsManagers:
+            - storage-guardian
+        - group: apps
+          kind: StatefulSet
+          managedFieldsManagers:
+            - storage-guardian
       syncPolicy:
         automated:
           prune: true
@@ -34,6 +43,7 @@ spec:
           - CreateNamespace=true
           - ServerSideApply=true
           - SkipDryRunOnMissingResource=true
+          - RespectIgnoreDifferences=true
         retry:
           limit: 5
           backoff:
@@ -68,6 +78,15 @@ spec:
       destination:
         server: https://kubernetes.default.svc
         namespace: "{{index .path.segments 3}}"
+      ignoreDifferences:
+        - group: apps
+          kind: Deployment
+          managedFieldsManagers:
+            - storage-guardian
+        - group: apps
+          kind: StatefulSet
+          managedFieldsManagers:
+            - storage-guardian
       syncPolicy:
         automated:
           prune: true
@@ -75,6 +94,7 @@ spec:
         syncOptions:
           - ServerSideApply=true
           - SkipDryRunOnMissingResource=true
+          - RespectIgnoreDifferences=true
         retry:
           limit: 5
           backoff:
@@ -109,6 +129,15 @@ spec:
       destination:
         server: https://kubernetes.default.svc
         namespace: "{{index .path.segments 3}}"
+      ignoreDifferences:
+        - group: apps
+          kind: Deployment
+          managedFieldsManagers:
+            - storage-guardian
+        - group: apps
+          kind: StatefulSet
+          managedFieldsManagers:
+            - storage-guardian
       syncPolicy:
         automated:
           prune: true
@@ -116,6 +145,7 @@ spec:
         syncOptions:
           - ServerSideApply=true
           - SkipDryRunOnMissingResource=true
+          - RespectIgnoreDifferences=true
         retry:
           limit: 5
           backoff:

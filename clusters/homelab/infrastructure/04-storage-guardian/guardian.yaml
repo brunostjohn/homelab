@@ -1,0 +1,411 @@
+# Storage Guardian — Graceful TrueNAS Degradation & Auto-Recovery Controller
+# Probes TrueNAS NFSv4 daemons (jabberwock 10.0.3.1:2049, floof 10.0.3.5:2049) via SunRPC NULL.
+# - 3 consecutive failures (45s): saves original replicas & scales dependent workloads to 0
+#   (via Server-Side Apply fieldManager=storage-guardian, respected by Argo CD) so pods don't
+#   hang in uninterruptible D-state; Envoy BackendTrafficPolicy serves the "Oopsie, storage ded" page.
+# - 2 consecutive successes (30s): automatically restores every paused workload back to normal.
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: storage-guardian
+  namespace: storage
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: storage-guardian
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets"]
+    verbs: ["get", "list", "patch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments/scale", "statefulsets/scale"]
+    verbs: ["get", "patch", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: storage-guardian
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: storage-guardian
+subjects:
+  - kind: ServiceAccount
+    name: storage-guardian
+    namespace: storage
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: storage-guardian-config
+  namespace: storage
+data:
+  config.json: |
+    {
+      "probe_interval_seconds": 15,
+      "fail_threshold": 3,
+      "recover_threshold": 2,
+      "nases": {
+        "jabberwock": {
+          "host": "10.0.3.1",
+          "port": 2049
+        },
+        "floof": {
+          "host": "10.0.3.5",
+          "port": 2049
+        }
+      },
+      "workloads": [
+        {"kind": "Deployment", "namespace": "media", "name": "audiobookshelf", "nases": ["jabberwock"]},
+        {"kind": "Deployment", "namespace": "media", "name": "bazarr", "nases": ["jabberwock"]},
+        {"kind": "Deployment", "namespace": "media", "name": "jellyfin", "nases": ["jabberwock"]},
+        {"kind": "Deployment", "namespace": "media", "name": "lidarr", "nases": ["jabberwock"]},
+        {"kind": "Deployment", "namespace": "media", "name": "qbittorrent", "nases": ["jabberwock"]},
+        {"kind": "Deployment", "namespace": "media", "name": "radarr", "nases": ["jabberwock"]},
+        {"kind": "Deployment", "namespace": "media", "name": "romm", "nases": ["jabberwock", "floof"]},
+        {"kind": "Deployment", "namespace": "media", "name": "sabnzbd", "nases": ["jabberwock"]},
+        {"kind": "Deployment", "namespace": "media", "name": "sonarr", "nases": ["jabberwock"]},
+        {"kind": "Deployment", "namespace": "personal", "name": "immich-server", "nases": ["floof"]},
+        {"kind": "Deployment", "namespace": "personal", "name": "paperless", "nases": ["floof"]},
+        {"kind": "Deployment", "namespace": "rakazo", "name": "rakazo-api", "nases": ["floof"]},
+        {"kind": "Deployment", "namespace": "rakazo", "name": "rakazo-worker", "nases": ["floof"]},
+        {"kind": "Deployment", "namespace": "tools", "name": "manyfold", "nases": ["floof"]},
+        {"kind": "StatefulSet", "namespace": "storage", "name": "seaweedfs-volume", "nases": ["floof"]}
+      ]
+    }
+  guardian.py: |
+    import http.server
+    import json
+    import os
+    import socket
+    import ssl
+    import struct
+    import threading
+    import time
+    import urllib.error
+    import urllib.request
+
+    CONFIG_PATH = "/config/config.json"
+    TOKEN_PATH = "/var/run/secrets/kubernetes.io/serviceaccount/token"
+    CA_PATH = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
+    API_HOST = f"https://{os.environ.get('KUBERNETES_SERVICE_HOST', 'kubernetes.default.svc')}:{os.environ.get('KUBERNETES_SERVICE_PORT', '443')}"
+    ANN_SAVED = "storage-guardian.zefirsroyal.cloud/saved-replicas"
+    ANN_PAUSED = "storage-guardian.zefirsroyal.cloud/paused-by"
+
+    with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+        CFG = json.load(f)
+
+    LOCK = threading.Lock()
+    STATE = {
+        nas: {
+            "up": True,
+            "fails": 0,
+            "oks": 0,
+            "duration": 0.0,
+            "paused_count": 0,
+        }
+        for nas in CFG["nases"]
+    }
+
+    def log(msg):
+        print(f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} {msg}", flush=True)
+
+    def probe_nfs_v4_null(host, port, timeout=4.0):
+        """Send a real RFC 5531 SunRPC CALL for NFSv4 (program 100003, vers 4, proc 0 NULL)."""
+        t0 = time.monotonic()
+        xid = int(time.time() * 1000) & 0xFFFFFFFF
+        # RPC Call body: xid, msg_type=0(CALL), rpcvers=2, prog=100003, vers=4, proc=0, cred(0,0), verf(0,0)
+        body = struct.pack("!IIIIIIIIII", xid, 0, 2, 100003, 4, 0, 0, 0, 0, 0)
+        # TCP record marking: last fragment bit (0x80000000) | len(body)
+        frame = struct.pack("!I", 0x80000000 | len(body)) + body
+        sock = None
+        try:
+            sock = socket.create_connection((host, port), timeout=timeout)
+            sock.settimeout(timeout)
+            sock.sendall(frame)
+            hdr = b""
+            while len(hdr) < 4:
+                chunk = sock.recv(4 - len(hdr))
+                if not chunk:
+                    raise EOFError("closed before RPC header")
+                hdr += chunk
+            rec_len = struct.unpack("!I", hdr)[0] & 0x7FFFFFFF
+            if rec_len < 24 or rec_len > 4096:
+                raise ValueError(f"unexpected RPC reply length {rec_len}")
+            resp = b""
+            while len(resp) < rec_len:
+                chunk = sock.recv(rec_len - len(resp))
+                if not chunk:
+                    raise EOFError("truncated RPC reply")
+                resp += chunk
+            rxid, mtype, rstat, _vflav, _vlen, astat = struct.unpack("!IIIIII", resp[:24])
+            ok = (rxid == xid and mtype == 1 and rstat == 0 and astat == 0)
+            return ok, time.monotonic() - t0
+        except Exception as exc:
+            return False, time.monotonic() - t0
+        finally:
+            if sock:
+                try:
+                    sock.close()
+                except Exception:
+                    pass
+
+    def k8s_req(method, path, body=None, content_type="application/json"):
+        with open(TOKEN_PATH, "r", encoding="utf-8") as f:
+            token = f.read().strip()
+        ctx = ssl.create_default_context(cafile=CA_PATH)
+        data = json.dumps(body).encode("utf-8") if body is not None else None
+        req = urllib.request.Request(f"{API_HOST}{path}", data=data, method=method)
+        req.add_header("Authorization", f"Bearer {token}")
+        req.add_header("Accept", "application/json")
+        if data is not None:
+            req.add_header("Content-Type", content_type)
+        with urllib.request.urlopen(req, context=ctx, timeout=10) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    def workload_path(w):
+        res = "deployments" if w["kind"] == "Deployment" else "statefulsets"
+        return f"/apis/apps/v1/namespaces/{w['namespace']}/{res}/{w['name']}"
+
+    def pause_workload(w, failed_nases):
+        path = workload_path(w)
+        try:
+            obj = k8s_req("GET", path)
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return False
+            log(f"WARN get {w['namespace']}/{w['name']}: HTTP {e.code}")
+            return False
+        except Exception as e:
+            log(f"WARN get {w['namespace']}/{w['name']}: {e}")
+            return False
+
+        ann = (obj.get("metadata") or {}).get("annotations") or {}
+        replicas = (obj.get("spec") or {}).get("replicas", 1)
+        if replicas == 0 and ANN_SAVED in ann:
+            return True
+        if replicas == 0:
+            # Already intentionally scaled to 0 by human/Git; don't adopt it.
+            return False
+
+        patch = {
+            "apiVersion": "apps/v1",
+            "kind": w["kind"],
+            "metadata": {
+                "name": w["name"],
+                "namespace": w["namespace"],
+                "annotations": {
+                    ANN_SAVED: str(replicas),
+                    ANN_PAUSED: ",".join(sorted(failed_nases)),
+                },
+            },
+            "spec": {"replicas": 0},
+        }
+        try:
+            k8s_req(
+                "PATCH",
+                f"{path}?fieldManager=storage-guardian&force=true",
+                body=patch,
+                content_type="application/apply-patch+yaml",
+            )
+            log(f"PAUSED {w['kind']} {w['namespace']}/{w['name']} (replicas {replicas} -> 0, nas={failed_nases})")
+            return True
+        except Exception as e:
+            log(f"ERROR pausing {w['namespace']}/{w['name']}: {e}")
+            return False
+
+    def resume_workload(w):
+        path = workload_path(w)
+        try:
+            obj = k8s_req("GET", path)
+        except Exception:
+            return False
+        ann = (obj.get("metadata") or {}).get("annotations") or {}
+        if ANN_SAVED not in ann:
+            return False
+        target = int(ann[ANN_SAVED])
+        # Restore replicas via SSA, then clear guardian annotations via merge-patch
+        try:
+            k8s_req(
+                "PATCH",
+                f"{path}?fieldManager=storage-guardian&force=true",
+                body={
+                    "apiVersion": "apps/v1",
+                    "kind": w["kind"],
+                    "metadata": {"name": w["name"], "namespace": w["namespace"]},
+                    "spec": {"replicas": target},
+                },
+                content_type="application/apply-patch+yaml",
+            )
+            k8s_req(
+                "PATCH",
+                path,
+                body={"metadata": {"annotations": {ANN_SAVED: None, ANN_PAUSED: None}}},
+                content_type="application/merge-patch+json",
+            )
+            log(f"RESUMED {w['kind']} {w['namespace']}/{w['name']} (replicas 0 -> {target})")
+            return True
+        except Exception as e:
+            log(f"ERROR resuming {w['namespace']}/{w['name']}: {e}")
+            return False
+
+    def reconcile_loop():
+        fail_th = int(CFG.get("fail_threshold", 3))
+        rec_th = int(CFG.get("recover_threshold", 2))
+        interval = int(CFG.get("probe_interval_seconds", 15))
+        while True:
+            for nas, ncfg in CFG["nases"].items():
+                ok, dur = probe_nfs_v4_null(ncfg["host"], int(ncfg["port"]))
+                with LOCK:
+                    st = STATE[nas]
+                    st["duration"] = dur
+                    if ok:
+                        st["fails"] = 0
+                        st["oks"] += 1
+                        if not st["up"] and st["oks"] >= rec_th:
+                            st["up"] = True
+                            log(f"NAS RECOVERED: {nas} ({ncfg['host']}:{ncfg['port']}) after {st['oks']} healthy probes")
+                    else:
+                        st["oks"] = 0
+                        st["fails"] += 1
+                        log(f"NAS PROBE FAILED: {nas} ({ncfg['host']}:{ncfg['port']}) streak={st['fails']}/{fail_th} dur={dur:.2f}s")
+                        if st["up"] and st["fails"] >= fail_th:
+                            st["up"] = False
+                            log(f"NAS MARKED DOWN: {nas} ({ncfg['host']}:{ncfg['port']}) — pausing dependent workloads!")
+
+            with LOCK:
+                nas_up = {k: v["up"] for k, v in STATE.items()}
+
+            paused_by_nas = {k: 0 for k in CFG["nases"]}
+            for w in CFG["workloads"]:
+                down = [n for n in w["nases"] if not nas_up.get(n, True)]
+                if down:
+                    if pause_workload(w, down):
+                        for n in down:
+                            paused_by_nas[n] += 1
+                else:
+                    resume_workload(w)
+
+            with LOCK:
+                for k, cnt in paused_by_nas.items():
+                    STATE[k]["paused_count"] = cnt
+
+            time.sleep(interval)
+
+    class MetricsHandler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == "/healthz":
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"ok\n")
+                return
+            lines = [
+                "# HELP homelab_nas_up TrueNAS NFSv4 RPC health (1=up, 0=down)",
+                "# TYPE homelab_nas_up gauge",
+                "# HELP homelab_nas_probe_duration_seconds Last NFSv4 NULL RPC probe latency",
+                "# TYPE homelab_nas_probe_duration_seconds gauge",
+                "# HELP homelab_storage_guardian_paused_workloads Workloads paused by storage-guardian for this NAS",
+                "# TYPE homelab_storage_guardian_paused_workloads gauge",
+            ]
+            with LOCK:
+                for nas, st in STATE.items():
+                    host = CFG["nases"][nas]["host"]
+                    lines.append(f'homelab_nas_up{{nas="{nas}",host="{host}"}} {1 if st["up"] else 0}')
+                    lines.append(f'homelab_nas_probe_duration_seconds{{nas="{nas}",host="{host}"}} {st["duration"]:.4f}')
+                    lines.append(f'homelab_storage_guardian_paused_workloads{{nas="{nas}",host="{host}"}} {st["paused_count"]}')
+            body = ("\n".join(lines) + "\n").encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; version=0.0.4")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    if __name__ == "__main__":
+        log("Starting Homelab Storage Guardian (probing jabberwock + floof NFSv4)")
+        threading.Thread(target=reconcile_loop, daemon=True).start()
+        http.server.ThreadingHTTPServer(("0.0.0.0", 9105), MetricsHandler).serve_forever()
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: storage-guardian
+  namespace: storage
+  labels:
+    app.kubernetes.io/name: storage-guardian
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: storage-guardian
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: storage-guardian
+    spec:
+      serviceAccountName: storage-guardian
+      hostUsers: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: guardian
+          image: docker.io/library/python:3.13-alpine
+          command: ["python3", "-u", "/config/guardian.py"]
+          ports:
+            - name: metrics
+              containerPort: 9105
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 24Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            initialDelaySeconds: 3
+            periodSeconds: 15
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: storage-guardian-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: storage-guardian
+  namespace: storage
+  labels:
+    app.kubernetes.io/name: storage-guardian
+spec:
+  selector:
+    app.kubernetes.io/name: storage-guardian
+  ports:
+    - name: metrics
+      port: 9105
+      targetPort: metrics

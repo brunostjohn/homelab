@@ -117,3 +117,147 @@ spec:
     - targetPort: 9327
       path: /metrics
       interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: authentik
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: ["identity"]
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: authentik
+  podMetricsEndpoints:
+    - targetPort: 9300
+      path: /metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: dragonfly
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: ["databases"]
+  selector:
+    matchLabels:
+      app: dragonfly
+  podMetricsEndpoints:
+    - targetPort: 9999
+      path: /metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: cnpg-pgbouncer
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: ["databases"]
+  selector:
+    matchLabels:
+      cnpg.io/podRole: pooler
+  podMetricsEndpoints:
+    - targetPort: 9127
+      path: /metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: argocd-application-controller
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: ["gitops"]
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: argocd-application-controller
+  podMetricsEndpoints:
+    - targetPort: 8082
+      path: /metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: argocd-server
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: ["gitops"]
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: argocd-server
+  podMetricsEndpoints:
+    - targetPort: 8083
+      path: /metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: argocd-repo-server
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: ["gitops"]
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: argocd-repo-server
+  podMetricsEndpoints:
+    - targetPort: 8084
+      path: /metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: piraeus-drbd-reactor
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: ["storage"]
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: linstor-satellite
+  podMetricsEndpoints:
+    - targetPort: 9942
+      path: /metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: linstor-controller
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: ["storage"]
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: linstor-controller
+  endpoints:
+    - targetPort: 3370
+      path: /metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: storage-guardian
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: ["storage"]
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: storage-guardian
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 15s

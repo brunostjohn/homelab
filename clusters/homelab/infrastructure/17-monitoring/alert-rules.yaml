@@ -67,6 +67,13 @@ spec:
             severity: critical
           annotations:
             summary: "TrueNAS ZFS pool {{ $labels.host }}/{{ $labels.pool }} is {{ $labels.state }}!"
+        - alert: HomelabTrueNASOffline
+          expr: homelab_nas_up == 0
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "TrueNAS NFS {{ $labels.nas }} ({{ $labels.host }}) is OFFLINE — Storage Guardian paused dependent workloads and enabled fallback error pages."
         - alert: HomelabTrueNASPoolHighUsage
           expr: truenas_zpool_capacity_ratio > 0.95
           for: 30m

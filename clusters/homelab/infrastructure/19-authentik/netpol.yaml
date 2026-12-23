@@ -30,6 +30,13 @@ spec:
               protocol: TCP
             - port: "9443"
               protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: monitoring
+      toPorts:
+        - ports:
+            - port: "9300"
+              protocol: TCP
   egress:
     - toEndpoints:
         - matchLabels:

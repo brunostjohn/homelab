@@ -14,9 +14,11 @@ spec:
     namespace: media
     name: media-library
   mountOptions:
-    - nfsvers=4.1
-    - hard
+    - nfsvers=4.2
+    - nconnect=8
     - noatime
+    - nodiratime
+    - hard
   nfs:
     server: 10.0.3.1
     path: /mnt/jabberwock/object/vol/pvc-b891c80d-3533-4b3b-9f57-7c6e21e309b3
@@ -50,9 +52,11 @@ spec:
     namespace: media
     name: romm-library
   mountOptions:
-    - nfsvers=4.1
-    - hard
+    - nfsvers=4.2
+    - nconnect=8
     - noatime
+    - nodiratime
+    - hard
   nfs:
     server: 10.0.3.1
     path: /mnt/jabberwock/romm-games
