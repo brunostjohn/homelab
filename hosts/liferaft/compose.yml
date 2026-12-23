@@ -86,7 +86,7 @@ services:
       - /etc/liferaft/secrets.env
     environment:
       # Public DMZ / game-server A records only (private *.zefirsroyal.cloud stays split-horizon NXDOMAIN publicly).
-      DOMAINS: "mc.zefirsroyal.cloud,cubes.zefirsroyal.cloud,palworld.zefirsroyal.cloud,i.zefirsroyal.cloud,go.zefirsroyal.cloud"
+      DOMAINS: "mc.zefirsroyal.cloud,cubes.zefirsroyal.cloud,palworld.zefirsroyal.cloud,i.zefirsroyal.cloud,go.zefirsroyal.cloud,hooks.zefirsroyal.cloud"
       PROXIED: "false"
       IP6_PROVIDER: "none"
       TZ: Europe/Dublin

@@ -27,8 +27,8 @@
 | `10.0.15.10` | `claw` Docker VM | Rakazo sandboxes (`nftables` egress-locked from LAN/infra) |
 | `10.0.20.10–14` | Talos Cluster | Control-plane VIP `.10`; `t1` (`.11`), `t2` (`.12`), `t3` (`.13`), `t4`/`s7` GPU (`.14`) |
 | `10.0.30.10` | Envoy `internal-gateway` | All private `*.zefirsroyal.cloud` & `*.infra.zefirsroyal.cloud` |
-| `10.0.30.20–25` | Internal L4 VIPs | `.20` Authentik LDAP, `.21` Mosquitto, `.22` ESPHome, `.23` Canon SMB, `.24` Bazel, `.25` qBit |
-| `10.50.0.0/24` | **VLAN 50 DMZ** | `.10` Envoy `public-gateway` (`zipline`, `snapp`), `.20` `infrared` MC (`25565`) |
+| `10.0.30.20–42` | Internal L4 VIPs | `.20` Authentik LDAP, `.21` Mosquitto (auth+ACL), `.22` Bazel frontend, `.25` Bazel scheduler, `.26` VictoriaLogs syslog, `.42` HA HomeKit HAP |
+| `10.50.0.0/24` | **VLAN 50 DMZ** | `.10` Envoy `public-gateway` (`i`/`zipline`, `go`/`snapp`, `hooks`/`/api/webhook/`), `.20` `infrared` MC (`25565`), `.21` Palworld |
 | `10.0.200.10–250` | UniFi `Servers` DHCP | Never place static hosts here |
 
 ## 3. Storage & Database Contract

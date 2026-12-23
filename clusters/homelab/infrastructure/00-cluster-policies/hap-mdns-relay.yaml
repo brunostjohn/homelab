@@ -1,0 +1,172 @@
+# Zero-Privilege Rootless mDNS-HAP Relay (kube-system, hostNetwork on VLAN 2)
+# Relays ONLY Apple HomeKit (_hap._tcp.local.) mDNS queries/responses between VLAN 2 LAN
+# and Home Assistant's isolated pod network so Home Assistant stays hostNetwork:false.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hap-mdns-relay
+  namespace: kube-system
+data:
+  relay.py: |
+    import hashlib, os, select, socket, time
+
+    MCAST_GRP = "224.0.0.251"
+    MCAST_PORT = 5353
+    TARGET_HOST = os.environ["TARGET_HOST"]
+    RELAY_PORT = int(os.environ.get("RELAY_PORT", "5354"))
+    NODE_IP = os.environ["NODE_IP"]
+
+    def is_hap_query(pkt: bytes) -> bool:
+        if len(pkt) < 12 or (pkt[2] & 0x80) != 0:
+            return False
+        low = pkt.lower()
+        return (b"_hap" in low) or (b"_services" in low) or (b"home assistant" in low) or (b"camera" in low)
+
+    mcast = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+    mcast.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    mcast.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+    mcast.bind(("", MCAST_PORT))
+    mcast.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP,
+                     socket.inet_aton(MCAST_GRP) + socket.inet_aton(NODE_IP))
+    mcast.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(NODE_IP))
+    mcast.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
+    mcast.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_LOOP, 0)
+
+    relay = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+    relay.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    relay.bind(("0.0.0.0", RELAY_PORT))
+
+    seen = {}
+    target_ip = None
+    last_resolve = 0.0
+
+    def get_target():
+        nonlocal target_ip, last_resolve
+        now = time.monotonic()
+        if target_ip is None or (now - last_resolve) > 30:
+            try:
+                target_ip = socket.gethostbyname(TARGET_HOST)
+                last_resolve = now
+            except OSError:
+                pass
+        return target_ip
+
+    def mark_seen(pkt: bytes) -> bool:
+        now = time.monotonic()
+        h = hashlib.sha256(pkt).digest()
+        if len(seen) > 512:
+            for k, ts in list(seen.items()):
+                if now - ts > 1.0:
+                    seen.pop(k, None)
+        ts = seen.get(h)
+        if ts and (now - ts) < 0.5:
+            return True
+        seen[h] = now
+        return False
+
+    print(f"hap-mdns-relay ready node_ip={NODE_IP} target={TARGET_HOST}:{RELAY_PORT}", flush=True)
+    while True:
+        rlist, _, _ = select.select([mcast, relay], [], [], 5.0)
+        for s in rlist:
+            try:
+                pkt, _ = s.recvfrom(65535)
+            except OSError:
+                continue
+            if s is relay:
+                if len(pkt) >= 12 and (pkt[2] & 0x80) != 0 and not mark_seen(pkt):
+                    try:
+                        mcast.sendto(pkt, (MCAST_GRP, MCAST_PORT))
+                    except OSError:
+                        pass
+            elif s is mcast:
+                if is_hap_query(pkt) and not mark_seen(pkt):
+                    dst = get_target()
+                    if dst:
+                        try:
+                            relay.sendto(pkt, (dst, RELAY_PORT))
+                        except OSError:
+                            target_ip = None
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hap-mdns-relay
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/name: hap-mdns-relay
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: hap-mdns-relay
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: hap-mdns-relay
+    spec:
+      automountServiceAccountToken: false
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      priorityClassName: system-cluster-critical
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: hap-mdns-relay
+          image: docker.io/library/python:3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b
+          command: ["python", "-u", "/scripts/relay.py"]
+          ports:
+            - name: mdns-relay
+              containerPort: 5354
+              protocol: UDP
+          env:
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+            - name: NODE_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+            - name: TARGET_HOST
+              value: homeassistant-mdns.smarthome.svc.cluster.local
+            - name: RELAY_PORT
+              value: "5354"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          volumeMounts:
+            - name: script
+              mountPath: /scripts
+              readOnly: true
+      volumes:
+        - name: script
+          configMap:
+            name: hap-mdns-relay
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hap-mdns-relay
+  namespace: kube-system
+spec:
+  selector:
+    app.kubernetes.io/name: hap-mdns-relay
+  ports:
+    - name: mdns-relay
+      port: 5354
+      targetPort: mdns-relay
+      protocol: UDP
