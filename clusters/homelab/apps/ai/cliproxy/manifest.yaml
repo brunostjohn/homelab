@@ -123,6 +123,8 @@ spec:
       containers:
         - name: cliproxy
           image: docker.io/eceasy/cli-proxy-api:v8.1.37@sha256:d071d69cdb0d59431d70557c028dafd67880b8749c033f3a95d999af8108975f
+          command:
+            - /CLIProxyAPI/CLIProxyAPI
           args:
             - --config
             - /data/config.yaml
