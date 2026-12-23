@@ -1,9 +1,9 @@
-# 3-Node Clustered EMQX 5.8.8 MQTT Broker (Tier-1 Critical HA, drop-in replacement for single-pod Mosquitto)
-# - 3 Mria core replicas spread strictly across t1/t2/t3 on local-path NVMe (survives node & TrueNAS outages!)
+# 3-Node Clustered EMQX 5.8.8 MQTT Broker (Tier-1 Critical HA)
+# - 3 Mria core replicas spread across untainted local-path NVMe nodes (t1/t2/t4 — survives node & TrueNAS outages!)
 # - Disk-backed Mria-replicated retained messages (homeassistant/# & zigbee2mqtt/# survive ANY pod/node failure!)
 # - Static StatefulSet DNS clustering (zero K8s API access -> automountServiceAccountToken: false)
 # - Built-in salted SHA-256 authentication + strict per-user Erlang ACLs (zero anonymous access)
-# - Drop-in Service/mosquitto on 10.0.30.21:1883 + mosquitto.smarthome.svc.cluster.local:1883
+# - Service/emqx LoadBalancer on 10.0.30.21:1883 + internal DNS emqx.smarthome.svc.cluster.local:1883
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -30,13 +30,42 @@ data:
       }
     }
 
+    mqtt {
+      max_packet_size = "10MB"
+      max_inflight = 256
+      max_mqueue_len = 10000
+      mqueue_store_qos0 = true
+      max_awaiting_rel = 1000
+      keepalive_multiplier = 1.5
+      retain_available = true
+      session_expiry_interval = "24h"
+      message_expiry_interval = infinity
+    }
+
     retainer {
       enable = true
+      allow_never_expire = true
+      msg_expiry_interval = "0s"
+      msg_clear_interval = "0s"
+      stop_publish_clear_msg = false
       max_payload_size = "10MB"
+      delivery_rate = "5000/s"
+      max_publish_rate = "5000/s"
+      flow_control {
+        batch_read_number = 5000
+        batch_deliver_number = 5000
+        batch_deliver_limiter {
+          rate = infinity
+          client {
+            rate = "5000/s"
+          }
+        }
+      }
       backend {
+        enable = true
         type = built_in_database
         storage_type = disc
-        max_retained_messages = 10000
+        max_retained_messages = 50000
       }
     }
 
@@ -115,11 +144,11 @@ spec:
       port: 18083
       targetPort: dashboard
 ---
-# Drop-in LoadBalancer & internal DNS alias (mosquitto.smarthome.svc.cluster.local & 10.0.30.21:1883)
+# LAN LoadBalancer & internal DNS (emqx.smarthome.svc.cluster.local & 10.0.30.21:1883)
 apiVersion: v1
 kind: Service
 metadata:
-  name: mosquitto
+  name: emqx
   namespace: smarthome
   annotations:
     io.cilium/lb-ipam-ips: "10.0.30.21"
@@ -207,6 +236,10 @@ spec:
       containers:
         - name: emqx
           image: docker.io/emqx/emqx:5.8.8
+          lifecycle:
+            preStop:
+              exec:
+                command: ["/bin/sh", "-c", "sleep 3"]
           ports:
             - name: mqtt
               containerPort: 1883

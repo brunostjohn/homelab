@@ -29,7 +29,7 @@ Tracking the UniFi Network stack (`UDM Pro`, `USW-Aggregation`, `USW-Pro-Max-24-
    - **Fix**: Create dedicated UniFi Firewall Zones:
      - **`Trusted`** → Allow to `Servers`, `IoT`, `DMZ`, `External`; allow `Management`/`Gateway` admin access.
      - **`Servers`** → Allow to `External`, `DMZ` (return/monitoring), `Management` (only `unifi-poller` / `pve-exporter`); block `Servers -> Trusted` (return traffic allowed).
-     - **`IoT`** → **Block** to `Trusted`, `Servers`, `Management`, `Gateway`; allow only explicit ports needed (`10.0.10.50/.52:53` DNS, `10.0.30.21:1883` Mosquitto, `10.0.30.22` ESPHome, Home Assistant). Enable **Client Device Isolation** on the IoT SSID.
+     - **`IoT`** → **Block** to `Trusted`, `Servers`, `Management`, `Gateway`; allow only explicit ports needed (`10.0.10.50/.52:53` DNS, `10.0.30.21:1883` EMQX, `10.0.30.22` ESPHome, Home Assistant). Enable **Client Device Isolation** on the IoT SSID.
      - **`Management`** → Allow only from `Trusted` + monitoring exporters; block all else.
 
 4. **Move Protect Cameras Off `Default`/`Trusted` onto a Dedicated `Cameras` VLAN (No WAN, No UDM Hairpin)**
