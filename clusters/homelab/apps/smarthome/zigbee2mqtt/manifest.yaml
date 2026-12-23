@@ -136,7 +136,7 @@ spec:
             - name: ZIGBEE2MQTT_CONFIG_SERIAL_ADAPTER
               value: zstack
             - name: ZIGBEE2MQTT_CONFIG_MQTT_SERVER
-              value: mqtt://mosquitto.smarthome.svc.cluster.local:1883
+              value: mqtt://emqx.smarthome.svc.cluster.local:1883
             - name: ZIGBEE2MQTT_CONFIG_PERMIT_JOIN
               value: "false"
           startupProbe:
@@ -247,9 +247,6 @@ spec:
             - port: "53"
               protocol: TCP
     - toEndpoints:
-        - matchLabels:
-            k8s:io.kubernetes.pod.namespace: smarthome
-            app.kubernetes.io/name: mosquitto
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: smarthome
             app.kubernetes.io/name: emqx

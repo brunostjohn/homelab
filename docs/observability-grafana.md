@@ -134,7 +134,8 @@ Defined in `clusters/homelab/infrastructure/17-monitoring/alert-rules.yaml` and 
 | Alert | Threshold | Destination |
 | :--- | :--- | :--- |
 | `Watchdog` (heartbeat) | Every 5 min | Healthchecks.io (alerts if Prometheus/Alertmanager dies) |
-| `HomelabSmartHomeDown` | Home Assistant / Z2M / Mosquitto 0 pods for 2m | Discord `#homelab-critical` |
+| `HomelabSmartHomeDown` | Home Assistant / Z2M 0 pods for 2m | Discord `#homelab-critical` |
+| `HomelabMqttClusterDegraded` | EMQX 3-node cluster <2/3 ready for 2m | Discord `#homelab-critical` |
 | `HomelabIdentityDown` | Authentik / Vaultwarden 0 pods for 2m | Discord `#homelab-critical` |
 | `HomelabTetragonRuntimeEvent` | Any Tetragon policy hit in 5m | Discord `#homelab-critical` |
 | `HomelabHubblePolicyDropSpike` | `POLICY_DENIED` > 1/sec for 2m | Discord `#homelab-critical` |

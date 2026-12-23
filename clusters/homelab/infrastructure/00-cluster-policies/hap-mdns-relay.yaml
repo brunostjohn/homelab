@@ -128,6 +128,9 @@ spec:
       labels:
         app.kubernetes.io/name: hap-mdns-relay
     spec:
+      # Pin to bare-metal t4 (eth0 runs without Cilium XDP virtio_net drop, so VLAN 2 mDNS RX/TX works cleanly)
+      nodeSelector:
+        kubernetes.io/hostname: t4
       automountServiceAccountToken: false
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
