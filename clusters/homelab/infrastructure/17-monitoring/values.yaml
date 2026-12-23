@@ -101,7 +101,7 @@ grafana:
       defaultFolderName: "99 - Kubernetes Internals"
       folderAnnotation: grafana_folder
       provider:
-        foldersFromFilesStructure: false
+        foldersFromFilesStructure: true
         allowUiUpdates: true
   hostAliases:
     - ip: "10.96.254.43"
@@ -123,7 +123,7 @@ grafana:
     server:
       root_url: https://grafana.infra.zefirsroyal.cloud
     dashboards:
-      default_home_dashboard_path: /tmp/dashboards/homelab-mission-control.json
+      default_home_dashboard_path: "/tmp/dashboards/00 - Important/homelab-mission-control.json"
     auth:
       signout_redirect_url: https://auth.zefirsroyal.cloud/application/o/grafana/end-session/
       oauth_auto_login: true
