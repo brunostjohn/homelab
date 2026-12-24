@@ -23,8 +23,6 @@ storageClasses:
       node-stage-secret:
         node-db.node.session.cmds_max: "1024"
         node-db.node.session.queue_depth: "128"
-        node-db.node.conn[0].iscsi.MaxRecvDataSegmentLength: "1048576"
-        node-db.node.conn[0].iscsi.MaxXmitDataSegmentLength: "1048576"
         node-db.node.session.iscsi.FirstBurstLength: "1048576"
         node-db.node.session.iscsi.MaxBurstLength: "1048576"
         node-db.node.session.iscsi.InitialR2T: "No"
