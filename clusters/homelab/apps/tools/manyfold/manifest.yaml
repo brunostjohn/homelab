@@ -1,4 +1,4 @@
-# Manyfold 3D Model Library (official rootless image, postgres-core PG 18 + Dragonfly + floof-nfs)
+# Manyfold 3D Model Library (official rootless image, postgres-core PG 18 + Dragonfly + floof-iscsi)
 ---
 apiVersion: secrets.infisical.com/v1alpha1
 kind: InfisicalSecret
@@ -29,7 +29,7 @@ metadata:
   namespace: tools
 spec:
   accessModes: ["ReadWriteOnce"]
-  storageClassName: floof-nfs
+  storageClassName: floof-iscsi
   resources:
     requests:
       storage: 100Gi

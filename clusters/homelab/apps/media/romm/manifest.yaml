@@ -45,7 +45,7 @@ metadata:
     argocd.argoproj.io/sync-options: Prune=false
 spec:
   accessModes: ["ReadWriteOnce"]
-  storageClassName: floof-nfs
+  storageClassName: floof-iscsi
   resources:
     requests:
       storage: 10Gi
@@ -59,7 +59,7 @@ metadata:
     argocd.argoproj.io/sync-options: Prune=false
 spec:
   accessModes: ["ReadWriteOnce"]
-  storageClassName: floof-nfs
+  storageClassName: floof-iscsi
   resources:
     requests:
       storage: 20Gi

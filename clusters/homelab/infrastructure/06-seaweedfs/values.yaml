@@ -1,5 +1,5 @@
 # SeaweedFS replacing custom-patched MinIO!
-# - Volume data stored on healthy ONLINE floofpool (floof-nfs, 14 TiB free — NOT degraded jabberwock!)
+# - Volume data stored on healthy ONLINE floofpool (tuned floof-iscsi 64K zvol / 4Kn block storage)
 # - Master & Filer metadata stored on 3-way HA SSD (piraeus-ha)
 # - Strict per-bucket S3 IAM loaded from secret seaweedfs-s3-iam (zero shared root keys!)
 global:
@@ -28,7 +28,7 @@ volume:
     - name: data
       type: persistentVolumeClaim
       size: 1Ti
-      storageClass: floof-nfs
+      storageClass: floof-iscsi
       maxVolumes: 0
   logs:
     type: emptyDir
