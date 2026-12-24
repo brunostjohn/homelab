@@ -14,6 +14,25 @@ spec:
   hostnames:
     - "hooks.zefirsroyal.cloud"
   rules:
+    # FluentPet Connect webhooks: verify X-FluentPet-Signature (HMAC-SHA256) in gVisor DMZ guard first
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api/webhook/fluentpet-
+      filters:
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: Strict-Transport-Security
+                value: "max-age=63072000; includeSubDomains; preload"
+              - name: X-Content-Type-Options
+                value: "nosniff"
+              - name: Referrer-Policy
+                value: "no-referrer"
+      backendRefs:
+        - name: fluentpet-webhook-guard
+          port: 8080
+    # Other Home Assistant webhooks (e.g., Companion App)
     - matches:
         - path:
             type: PathPrefix
