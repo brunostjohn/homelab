@@ -82,6 +82,8 @@ spec:
                   optional: true
             - name: TEACHER_REACTION_EMOJIS
               value: "🧑,🙋,🙋‍♂️,🙋‍♀️,👤,👨,👩,❌,🚫,✖️,🗣️"
+            - name: ALLOWED_REACTION_USER_IDS
+              value: "640892952914296842,557620143325446154"
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

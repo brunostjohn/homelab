@@ -27,6 +27,11 @@ export const DEFAULT_TEACHER_EMOJIS = [
   "🗣️",
 ];
 
+export const DEFAULT_ALLOWED_REACTION_USER_IDS = [
+  "640892952914296842",
+  "557620143325446154",
+];
+
 function log(level, msg, meta = undefined) {
   const ts = new Date().toISOString();
   const suffix = meta ? ` ${JSON.stringify(meta)}` : "";
@@ -49,6 +54,16 @@ export function parseTeacherEmojis(envValue) {
         .filter(Boolean)
     : DEFAULT_TEACHER_EMOJIS;
   return new Set(list.map(normalizeEmoji));
+}
+
+export function parseAllowedUserIds(envValue) {
+  const list = envValue
+    ? String(envValue)
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : DEFAULT_ALLOWED_REACTION_USER_IDS;
+  return new Set(list);
 }
 
 export function resolveButton(press, catalog) {
@@ -408,6 +423,7 @@ export function createProcessor({
   discord,
   catalog,
   teacherEmojis = parseTeacherEmojis(),
+  allowedReactionUserIds = parseAllowedUserIds(),
 }) {
   const locks = new Map();
 
@@ -624,6 +640,9 @@ export function createProcessor({
 
   async function handleDiscordReaction({ action, messageId, emojiName, userId, displayName, isBot }) {
     if (isBot) return { ok: true, ignored: true, reason: "bot_reaction" };
+    if (!userId || !allowedReactionUserIds.has(String(userId))) {
+      return { ok: true, ignored: true, reason: "unauthorized_reactor" };
+    }
     if (!teacherEmojis.has(normalizeEmoji(emojiName))) {
       return { ok: true, ignored: true, reason: "non_trigger_emoji" };
     }
@@ -872,8 +891,14 @@ export function startDiscordGateway({ botToken, processor, WebSocketImpl = WebSo
   };
 }
 
-export function createServer({ store, discord, catalog, teacherEmojis }) {
-  const processor = createProcessor({ store, discord, catalog, teacherEmojis });
+export function createServer({ store, discord, catalog, teacherEmojis, allowedReactionUserIds }) {
+  const processor = createProcessor({
+    store,
+    discord,
+    catalog,
+    teacherEmojis,
+    allowedReactionUserIds,
+  });
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -939,6 +964,7 @@ if (isMainModule()) {
   const wordOnlyWebhookUrl = (process.env.ZEFIR_WORDS_WORDONLY_DISCORD_WEBHOOK_URL || "").trim();
   const botToken = (process.env.ZEFIR_DISCORD_BOT_TOKEN || "").trim();
   const teacherEmojis = parseTeacherEmojis(process.env.TEACHER_REACTION_EMOJIS);
+  const allowedReactionUserIds = parseAllowedUserIds(process.env.ALLOWED_REACTION_USER_IDS);
 
   if (!embedWebhookUrl || !wordOnlyWebhookUrl) {
     log("ERROR", "Missing required Discord webhook env vars");
@@ -948,7 +974,13 @@ if (isMainModule()) {
   const catalog = JSON.parse(fs.readFileSync(catalogPath, "utf8"));
   const store = openStore(dbPath);
   const discord = createDiscordClient({ embedWebhookUrl, wordOnlyWebhookUrl });
-  const { server, processor } = createServer({ store, discord, catalog, teacherEmojis });
+  const { server, processor } = createServer({
+    store,
+    discord,
+    catalog,
+    teacherEmojis,
+    allowedReactionUserIds,
+  });
 
   let gateway = null;
   if (botToken) {

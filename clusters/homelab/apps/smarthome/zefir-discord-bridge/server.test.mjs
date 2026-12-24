@@ -322,24 +322,37 @@ test("Discord reaction marks interaction as said by human, survives delayed Flue
   const wordOnlyId = r1.wordonly_msg_id;
   const embedId = r1.embed_msg_id;
 
-  // 2. Unrelated reaction (😂) is ignored
+  // 2. Unauthorized user reacting with 🧑 is strictly ignored
+  const unauth = await processor.handleDiscordReaction({
+    action: "add",
+    messageId: embedId,
+    emojiName: "🧑",
+    userId: "999999999999999999",
+    displayName: "RandomTroll",
+    isBot: false,
+  });
+  assert.equal(unauth.ignored, true);
+  assert.equal(unauth.reason, "unauthorized_reactor");
+  assert.equal(calls.length, 4);
+
+  // 2b. Unrelated reaction (😂) from authorized user is ignored
   const ignored = await processor.handleDiscordReaction({
     action: "add",
     messageId: embedId,
     emojiName: "😂",
-    userId: "u1",
+    userId: "640892952914296842",
     displayName: "Bruno",
     isBot: false,
   });
   assert.equal(ignored.ignored, true);
   assert.equal(calls.length, 4);
 
-  // 3. Bruno reacts with 🧑 on the BIG EMBED message -> strikes word-only AND deletes embed!
+  // 3. Authorized user (640892952914296842) reacts with 🧑 on BIG EMBED -> strikes word-only AND deletes embed!
   const marked = await processor.handleDiscordReaction({
     action: "add",
     messageId: embedId,
     emojiName: "🧑",
-    userId: "u1",
+    userId: "640892952914296842",
     displayName: "Bruno",
     isBot: false,
   });
@@ -376,7 +389,7 @@ test("Discord reaction marks interaction as said by human, survives delayed Flue
     action: "remove",
     messageId: wordOnlyId,
     emojiName: "🧑",
-    userId: "u1",
+    userId: "640892952914296842",
     displayName: "Bruno",
     isBot: false,
   });
@@ -387,6 +400,18 @@ test("Discord reaction marks interaction as said by human, survives delayed Flue
   assert.equal(calls[6].body.content, "PLAY! → Carpet 🧶");
   assert.equal(calls[7].method, "POST");
   assert.equal(calls[7].body.embeds[0].title, "Play → Carpet");
+
+  // 6. Second authorized user (557620143325446154) also works!
+  const marked2 = await processor.handleDiscordReaction({
+    action: "add",
+    messageId: wordOnlyId,
+    emojiName: "❌",
+    userId: "557620143325446154",
+    displayName: "Klaudia",
+    isBot: false,
+  });
+  assert.equal(marked2.action, "strikethrough_and_deleted_embed");
+  assert.equal(calls[8].body.content, "~~PLAY! → Carpet 🧶~~ *(said by Klaudia)*");
 
   store.close();
 });
