@@ -598,6 +598,9 @@ spec:
             k8s:io.kubernetes.pod.namespace: rakazo
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: monitoring
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: dmz
+            app.kubernetes.io/name: fluentpet-webhook-guard
       toPorts:
         - ports:
             - port: "8123"

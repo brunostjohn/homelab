@@ -1,0 +1,243 @@
+# Zero-Trust FluentPet Connect HMAC-SHA256 Webhook Verification Guard (DMZ / gVisor)
+# Verifies X-FluentPet-Timestamp (<=300s anti-replay) and X-FluentPet-Signature
+# (HMAC-SHA256 over "<timestamp>.<raw_body>") before forwarding to Home Assistant :8123.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: fluentpet-webhook-guard-code
+  namespace: dmz
+data:
+  server.py: |
+    import hashlib
+    import hmac
+    import http.server
+    import os
+    import re
+    import time
+    import urllib.error
+    import urllib.request
+
+    SECRET = os.environ["SIGNING_SECRET"].strip().encode("utf-8")
+    UPSTREAM = os.environ.get("UPSTREAM_URL", "http://homeassistant.smarthome.svc.cluster.local:8123").rstrip("/")
+    TOLERANCE = int(os.environ.get("SIGNATURE_TOLERANCE_SECONDS", "300"))
+    MAX_BODY = 65536
+    TS_RE = re.compile(r"^[0-9]+$", re.ASCII)
+
+    def log(msg):
+        print(f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} {msg}", flush=True)
+
+    def verify(ts: str, sig: str, body: bytes):
+        if not ts or not TS_RE.fullmatch(ts):
+            return False, "missing_or_invalid_timestamp"
+        if not sig or not sig.startswith("sha256="):
+            return False, "missing_or_invalid_signature_prefix"
+        expected = "sha256=" + hmac.new(SECRET, ts.encode("ascii") + b"." + body, hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(expected.encode("ascii"), sig.encode("ascii", errors="ignore")):
+            return False, "signature_mismatch"
+        if abs(time.time() - int(ts)) > TOLERANCE:
+            return False, "stale_timestamp"
+        return True, "ok"
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == "/healthz":
+                self.send_response(200)
+                self.send_header("Content-Length", "3")
+                self.end_headers()
+                self.wfile.write(b"ok\n")
+                return
+            self.send_response(405)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def do_POST(self):
+            if not self.path.startswith("/api/webhook/fluentpet-"):
+                self.send_response(404)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            try:
+                cl = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                cl = -1
+            if cl < 0 or cl > MAX_BODY:
+                self.send_response(413)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            body = self.rfile.read(cl)
+            ts = (self.headers.get("X-FluentPet-Timestamp") or "").strip()
+            sig = (self.headers.get("X-FluentPet-Signature") or "").strip()
+            ok, reason = verify(ts, sig, body)
+            if not ok:
+                log(f"REJECTED webhook ({reason})")
+                self.send_response(401)
+                self.send_header("Content-Type", "text/plain")
+                msg = b"unauthorized\n"
+                self.send_header("Content-Length", str(len(msg)))
+                self.end_headers()
+                self.wfile.write(msg)
+                return
+
+            req = urllib.request.Request(
+                f"{UPSTREAM}{self.path}",
+                data=body,
+                method="POST",
+                headers={
+                    "Content-Type": self.headers.get("Content-Type", "application/json"),
+                    "X-FluentPet-Verified": "true",
+                },
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=10) as resp:
+                    resp_body = resp.read()
+                    status = resp.status
+            except urllib.error.HTTPError as e:
+                resp_body = e.read()
+                status = e.code
+            except Exception as e:
+                log(f"UPSTREAM_ERROR: {e}")
+                self.send_response(502)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+
+            log(f"FORWARDED verified FluentPet webhook -> HA HTTP {status}")
+            self.send_response(status)
+            self.send_header("Content-Length", str(len(resp_body)))
+            self.end_headers()
+            if resp_body:
+                self.wfile.write(resp_body)
+
+        def log_message(self, *args):
+            pass
+
+    if __name__ == "__main__":
+        log("Starting FluentPet HMAC-SHA256 webhook guard on :8080")
+        http.server.ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fluentpet-webhook-guard
+  namespace: dmz
+  labels:
+    app.kubernetes.io/name: fluentpet-webhook-guard
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: fluentpet-webhook-guard
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: fluentpet-webhook-guard
+    spec:
+      runtimeClassName: gvisor
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: guard
+          image: docker.io/library/python:3.13-alpine
+          command: ["python3", "-u", "/app/server.py"]
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: SIGNING_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: fluentpet-webhook-secret
+                  key: SIGNING_SECRET
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 24Mi
+            limits:
+              memory: 64Mi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          volumeMounts:
+            - name: code
+              mountPath: /app
+              readOnly: true
+      volumes:
+        - name: code
+          configMap:
+            name: fluentpet-webhook-guard-code
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fluentpet-webhook-guard
+  namespace: dmz
+spec:
+  selector:
+    app.kubernetes.io/name: fluentpet-webhook-guard
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: fluentpet-webhook-guard-zero-trust
+  namespace: dmz
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: fluentpet-webhook-guard
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: networking
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: smarthome
+            app.kubernetes.io/name: homeassistant
+      toPorts:
+        - ports:
+            - port: "8123"
+              protocol: TCP
