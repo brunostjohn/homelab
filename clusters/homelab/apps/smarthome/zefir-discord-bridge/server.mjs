@@ -2,6 +2,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { fileURLToPath } from "node:url";
 
 const EMBED_COLOR = 15148011;
 const AVATAR_URL = "https://i.ibb.co/Q33TNh2n/cat.jpg";
@@ -612,7 +613,12 @@ export function createServer({ store, discord, catalog }) {
 }
 
 function isMainModule() {
-  return process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url).pathname;
+  if (!process.argv[1]) return false;
+  try {
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  }
 }
 
 if (isMainModule()) {
