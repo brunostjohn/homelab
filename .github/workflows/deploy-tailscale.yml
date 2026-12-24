@@ -168,7 +168,10 @@ jobs:
               with urllib.request.urlopen(req, timeout=30) as r:
                   return json.loads(r.read().decode())
 
-          apps = api("GET", "/applications").get("items", [])
+          apps = api(
+              "GET",
+              "/applications?fields=items.metadata.name,items.spec.source.path,items.status.sync.status,items.status.health.status",
+          ).get("items", [])
           matched = []
           shared_change = any(
               p.startswith("clusters/homelab/bootstrap/") or "/_components/" in p
@@ -204,8 +207,14 @@ jobs:
               summary_lines.append("| *(all matched apps already synced)* | Synced | Healthy | - |")
           else:
               for name in matched:
-                  # Hard refresh first
-                  api("GET", f"/applications/{urllib.parse.quote(name)}?refresh=hard")
+                  # Trigger hard refresh (large Helm charts like Cilium can exceed Envoy's 15s timeout while still refreshing server-side)
+                  try:
+                      api("GET", f"/applications/{urllib.parse.quote(name)}?refresh=hard")
+                  except urllib.error.HTTPError as e:
+                      if e.code == 504:
+                          print(f"  {name}: hard-refresh running asynchronously (HTTP 504 proxy timeout), continuing...")
+                      else:
+                          raise
                   if not DRY_RUN:
                       try:
                           api("POST", f"/applications/{urllib.parse.quote(name)}/sync", {
