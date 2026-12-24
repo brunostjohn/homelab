@@ -8,14 +8,14 @@ data:
   xzz_sync.py: |
     #!/usr/bin/env python3
     """Bounded, hash-pinned incremental mirror for the XZZ Copyparty library.
-    
+
     The worker deliberately has no archive extraction, command execution, metadata
     repair, or deletion code.  It is dry-run by default; ``--apply`` is required
     for downloads and in-place repairs.
     """
-    
+
     from __future__ import annotations
-    
+
     import argparse
     import base64
     import hashlib
@@ -39,24 +39,24 @@ data:
         Request,
         build_opener,
     )
-    
-    
+
+
     DEFAULT_BASE_URL = "https://xzzcopyparty.slimeinacloak.com"
     DEFAULT_ROOT = "/library/XZZ 2025"
     DEFAULT_STATE_DIR = "/state"
     USER_AGENT = "XZZ-Library-Sync/1.0"
     DEFAULT_FREE_RESERVE = 5 * 1024 * 1024 * 1024
     MD5_RE = re.compile(r"^[0-9a-fA-F]{32}$")
-    
-    
+
+
     class SyncError(RuntimeError):
         pass
-    
-    
+
+
     class FrozenError(SyncError):
         pass
-    
-    
+
+
     def atomic_json(path: Path, value: Any) -> None:
         """Write JSON with a replace, and fsync both the file and directory."""
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -81,16 +81,16 @@ data:
                 os.unlink(name)
             except FileNotFoundError:
                 pass
-    
-    
+
+
     def read_json(path: Path) -> Any:
         with path.open("r", encoding="utf-8") as fh:
             return json.load(fh)
-    
-    
+
+
     def validate_remote_path(value: str) -> str:
         """Validate a URL/path relative to the mirror root.
-    
+
         Empty components are rejected to avoid aliases such as ``a//b``.  Unicode
         names are retained, while separators remain POSIX-only and dot components
         are never accepted.
@@ -108,8 +108,8 @@ data:
         if len(parts[0]) >= 2 and parts[0][1] == ":":
             raise SyncError(f"unsafe remote path: {value!r}")
         return "/".join(parts)
-    
-    
+
+
     def safe_destination(root: Path, remote_path: str, *, create_parents: bool = False) -> Path:
         remote_path = validate_remote_path(remote_path)
         root = root.absolute()
@@ -142,8 +142,8 @@ data:
         except FileNotFoundError:
             pass
         return destination
-    
-    
+
+
     def parse_manifest_bytes(raw: bytes) -> list[str]:
         try:
             text = raw.decode("utf-8")
@@ -165,8 +165,8 @@ data:
         if not paths:
             raise SyncError("empty manifest")
         return paths
-    
-    
+
+
     def parse_hashes_bytes(raw: bytes) -> dict[str, dict[str, int | str]]:
         try:
             document = json.loads(raw.decode("utf-8"))
@@ -184,8 +184,8 @@ data:
                 raise SyncError(f"invalid size entry for {path!r}")
             result[path] = {"md5": str(value["md5"]).lower(), "size": size}
         return result
-    
-    
+
+
     def md5_file(path: Path, *, max_seconds: float | None = None) -> tuple[str, int]:
         digest = hashlib.md5()
         size = 0
@@ -200,8 +200,8 @@ data:
                 if max_seconds is not None and time.monotonic() - started > max_seconds:
                     raise SyncError("hashing time bound exceeded")
         return digest.hexdigest(), size
-    
-    
+
+
     def same_origin(expected: str, candidate: str) -> bool:
         a, b = urlsplit(expected), urlsplit(candidate)
         return (
@@ -210,19 +210,19 @@ data:
             and (a.port or (443 if a.scheme.lower() == "https" else 80))
             == (b.port or (443 if b.scheme.lower() == "https" else 80))
         )
-    
-    
+
+
     class SameOriginRedirectHandler(HTTPRedirectHandler):
         def __init__(self, origin: str):
             super().__init__()
             self.origin = origin
-    
+
         def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
             if not same_origin(self.origin, newurl):
                 raise SyncError("refusing cross-origin redirect")
             return super().redirect_request(req, fp, code, msg, headers, newurl)
-    
-    
+
+
     class Client:
         def __init__(self, base_url: str, credentials_file: Path | None = None, *, timeout: float = 30.0):
             parsed = urlsplit(base_url)
@@ -255,11 +255,11 @@ data:
                 HTTPBasicAuthHandler(manager), SameOriginRedirectHandler(self.origin)
             )
             self.timeout = timeout
-    
+
         def _url(self, path: str) -> str:
             path = validate_remote_path(path)
             return urljoin(self.base, quote(path, safe="/"))
-    
+
         def get(self, path: str, *, max_bytes: int) -> bytes:
             url = self._url(path)
             headers = {"User-Agent": USER_AGENT, "Accept-Encoding": "identity"}
@@ -281,7 +281,7 @@ data:
                     return data
             except (HTTPError, URLError, TimeoutError, OSError) as exc:
                 raise SyncError(f"metadata request failed for {path}") from exc
-    
+
         def stream_file(self, path: str, output: Path, *, expected_size: int, max_seconds: float | None,
                         rate: float | None, byte_budget: int | None) -> tuple[str, int]:
             url = self._url(path)
@@ -327,11 +327,11 @@ data:
             if total != expected_size:
                 raise SyncError("download size disagrees with pinned size")
             return digest.hexdigest(), total
-    
-    
+
+
     class BoardRipperRefresh:
         """Small unauthenticated-to-XZZ, separately addressed refresh hook."""
-    
+
         def __init__(self, url: str, *, timeout: float = 30.0):
             parsed = urlsplit(url)
             if parsed.scheme not in {"http", "https"} or not parsed.hostname:
@@ -339,7 +339,7 @@ data:
             self.url = url
             self.timeout = timeout
             self.opener = build_opener(SameOriginRedirectHandler(f"{parsed.scheme}://{parsed.netloc}/"))
-    
+
         def trigger(self) -> str:
             # This opener has no BasicAuthHandler and the request carries no XZZ
             # credentials or Authorization header. BOARDRIPPER_URL is the exact
@@ -365,8 +365,8 @@ data:
                 return "failed"
             except (URLError, TimeoutError, OSError):
                 return "failed"
-    
-    
+
+
     def stat_fingerprint(path: Path) -> dict[str, int]:
         st = os.lstat(path)
         if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
@@ -375,13 +375,13 @@ data:
             "size": st.st_size, "mtime_ns": st.st_mtime_ns, "inode": st.st_ino,
             "dev": st.st_dev, "mode": stat.S_IMODE(st.st_mode), "uid": st.st_uid, "gid": st.st_gid,
         }
-    
-    
+
+
     def load_credentials_path(cli: str | None) -> Path | None:
         value = cli or os.environ.get("XZZ_CREDENTIALS_FILE")
         return Path(value) if value else None
-    
-    
+
+
     class SyncWorker:
         def __init__(self, args: argparse.Namespace):
             self.args = args
@@ -399,16 +399,16 @@ data:
             self.files_used = 0
             self.checks_used = 0
             self.progress_since_checkpoint = 0
-    
+
         def check_time(self) -> None:
             if self.args.max_seconds is not None and time.monotonic() - self.started >= self.args.max_seconds:
                 raise SyncError("run time bound exceeded")
-    
+
         def remaining_seconds(self) -> float | None:
             if self.args.max_seconds is None:
                 return None
             return max(0.0, self.args.max_seconds - (time.monotonic() - self.started))
-    
+
         def _append_accepted_pin(self, path: str, expected: Mapping[str, Any]) -> None:
             self.state_dir.mkdir(parents=True, exist_ok=True)
             try:
@@ -421,7 +421,7 @@ data:
                 fh.write(json.dumps(record, sort_keys=True, separators=(",", ":")) + "\n")
                 fh.flush()
                 os.fsync(fh.fileno())
-    
+
         def _load_accepted_pins(self, state: dict[str, Any]) -> None:
             try:
                 ledger_stat = os.lstat(self.accepted_pins_path)
@@ -448,7 +448,7 @@ data:
                             continue
             except OSError as exc:
                 raise SyncError("could not read accepted pin ledger") from exc
-    
+
         def bootstrap_or_load(self) -> dict[str, Any]:
             if self.state_path.exists():
                 state = read_json(self.state_path)
@@ -483,7 +483,7 @@ data:
             self._load_accepted_pins(state)
             self.report["actions"].append({"action": "bootstrap_state", "count": len(manifest)})
             return state
-    
+
         def _load_aliases(self, path: Path, state: Mapping[str, Any]) -> dict[str, Any]:
             try:
                 document = read_json(path)
@@ -511,14 +511,14 @@ data:
                     continue
                 aliases[remote] = {"local_path": local, "md5": md5, "size": size, "mtime_ns": mtime_ns, "inode": inode}
             return aliases
-    
+
         def _checkpoint(self, state: dict[str, Any], cache: Mapping[str, Any], manifest_count: int) -> None:
             state["verified_cache"] = dict(cache)
             state["last_manifest_count"] = manifest_count
             state["updated_at"] = time.time()
             atomic_json(self.state_path, state)
             self.progress_since_checkpoint = 0
-    
+
         def _ensure_free_space(self, required: int) -> None:
             try:
                 free = shutil.disk_usage(self.root).free
@@ -526,12 +526,12 @@ data:
                 raise SyncError("could not inspect destination free space") from exc
             if free < self.args.free_reserve_bytes + max(0, required):
                 raise SyncError("destination free-space reserve would be breached")
-    
+
         def _maybe_checkpoint(self, state: dict[str, Any], cache: Mapping[str, Any], manifest_count: int) -> None:
             self.progress_since_checkpoint += 1
             if self.progress_since_checkpoint >= self.args.checkpoint_every:
                 self._checkpoint(state, cache, manifest_count)
-    
+
         def recover_journal(self) -> None:
             if not self.journal_path.exists():
                 return
@@ -583,7 +583,7 @@ data:
             else:
                 self.report["errors"].append({"kind": "pending_repair", "path": path})
                 raise SyncError("pending repair requires --apply recovery")
-    
+
         def _download_temp(self, client: Client, path: str, expected: Mapping[str, Any]) -> tuple[Path, str, int]:
             destination = safe_destination(self.root, path, create_parents=self.args.apply)
             parent = destination.parent
@@ -617,7 +617,7 @@ data:
                 except FileNotFoundError:
                     pass
                 raise
-    
+
         def _backup_existing(self, path: Path, remote_path: str) -> Path:
             reserve = getattr(getattr(self, "args", None), "free_reserve_bytes", DEFAULT_FREE_RESERVE)
             try:
@@ -663,7 +663,7 @@ data:
                 raise
             self._last_backup = backup
             return backup
-    
+
         def _overwrite_existing(self, destination: Path, source: Path, *, expected_md5: str | None,
                                 backup_path: Path | None = None, journaled: bool = True) -> None:
             before = stat_fingerprint(destination)
@@ -711,7 +711,7 @@ data:
                 raise
             if journaled:
                 self.journal_path.unlink(missing_ok=True)
-    
+
         def _restore_from_backup(self, destination: Path, backup: Path, expected: Mapping[str, int]) -> None:
             current = stat_fingerprint(destination)
             if current["inode"] != expected["inode"] or current["dev"] != expected["dev"]:
@@ -728,10 +728,10 @@ data:
                 after = stat_fingerprint(destination)
                 if after["inode"] != expected["inode"] or after["dev"] != expected["dev"]:
                     raise SyncError("restore changed inode")
-    
+
         def _remote_for_destination(self, destination: Path) -> str:
             return destination.absolute().relative_to(self.root).as_posix()
-    
+
         def _refresh_after_changes(self, state: dict[str, Any]) -> None:
             changed = any(
                 isinstance(item, dict) and item.get("action") in {"download", "repair"}
@@ -765,7 +765,7 @@ data:
             else:
                 state["refresh_pending"] = {"reason": "hook_failed", "updated_at": time.time()}
                 self.report["errors"].append({"kind": "refresh_pending", "reason": "hook_failed"})
-    
+
         def run(self) -> dict[str, Any]:
             state = self.bootstrap_or_load()
             self.recover_journal()
@@ -791,7 +791,7 @@ data:
             self.report["actions"].append({"action": "metadata_ok", "manifest_count": len(manifest), "hash_count": len(hashes), "ignored_hash_extras": len(hash_extras)})
             if changed:
                 self.report["errors"].append({"kind": "review_hash_changes", "paths": sorted(changed)})
-    
+
             cache = state.setdefault("verified_cache", {})
             baseline_set = set(state.get("baseline_manifest", []))
             missing_pinned = sorted(set(pinned) - manifest_set)
@@ -926,8 +926,8 @@ data:
                 receipt_dir = self.state_dir / "receipts"
                 atomic_json(receipt_dir / f"{int(time.time())}-{secrets.token_hex(6)}.json", self.report)
             return self.report
-    
-    
+
+
     def parser() -> argparse.ArgumentParser:
         p = argparse.ArgumentParser(description=__doc__)
         p.add_argument("--base-url", default=os.environ.get("XZZ_BASE_URL", DEFAULT_BASE_URL))
@@ -959,8 +959,8 @@ data:
         p.add_argument("--stop-on-error", action="store_true")
         p.add_argument("--dry-report", action="store_true", help="do not write a receipt")
         return p
-    
-    
+
+
     def main(argv: list[str] | None = None) -> int:
         args = parser().parse_args(argv)
         if (args.free_reserve_bytes < 0 or args.max_files < 0 or args.max_checks is not None and args.max_checks < 0
@@ -976,7 +976,7 @@ data:
             return 2
         print(json.dumps({"dry_run": report["dry_run"], "files": report.get("files", 0), "checks": report.get("checks", 0), "bytes": report.get("bytes", 0), "errors": len(report.get("errors", [])), "warnings": len(report.get("warnings", []))}, sort_keys=True))
         return 0 if not report.get("errors") else 4
-    
-    
+
+
     if __name__ == "__main__":
         raise SystemExit(main())

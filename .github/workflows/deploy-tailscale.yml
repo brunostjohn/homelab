@@ -1,0 +1,321 @@
+name: Deploy Homelab via Tailscale
+
+on: # yamllint disable-line rule:truthy
+  workflow_run:
+    workflows: ["Validate GitOps Manifests & Secret Hygiene"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "What to deploy"
+        type: choice
+        default: auto
+        options:
+          - auto
+          - argocd
+          - ansible
+          - komodo
+          - all
+      ansible_limit:
+        description: "Ansible --limit (only when ansible runs)"
+        type: string
+        default: all
+      dry_run:
+        description: "Dry run (Argo CD refresh-only / Ansible --check --diff)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: homelab-tailscale-deploy
+  cancel-in-progress: false
+
+jobs:
+  detect:
+    name: Detect Changed Deploy Targets
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.scope.outputs.sha }}
+      run_argocd: ${{ steps.scope.outputs.run_argocd }}
+      run_ansible: ${{ steps.scope.outputs.run_ansible }}
+      run_komodo: ${{ steps.scope.outputs.run_komodo }}
+      changed_k8s_paths: ${{ steps.scope.outputs.changed_k8s_paths }}
+      any_deploy: ${{ steps.scope.outputs.any_deploy }}
+    steps:
+      - name: Checkout validated commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 2
+      - name: Compute deploy scope
+        id: scope
+        env:
+          INPUT_TARGET: ${{ inputs.target || 'auto' }}
+        run: |
+          set -euo pipefail
+          SHA=$(git rev-parse HEAD)
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+
+          CHANGED=$(git diff --name-only HEAD~1 HEAD 2>/dev/null || true)
+          echo "Changed files in $SHA:"
+          echo "${CHANGED:-<none>}"
+
+          RUN_ARGOCD=false
+          RUN_ANSIBLE=false
+          RUN_KOMODO=false
+          K8S_PATHS=""
+
+          if [ "$INPUT_TARGET" = "all" ]; then
+            RUN_ARGOCD=true
+            RUN_ANSIBLE=true
+            RUN_KOMODO=true
+          elif [ "$INPUT_TARGET" = "argocd" ]; then
+            RUN_ARGOCD=true
+          elif [ "$INPUT_TARGET" = "ansible" ]; then
+            RUN_ANSIBLE=true
+          elif [ "$INPUT_TARGET" = "komodo" ]; then
+            RUN_KOMODO=true
+          else
+            if echo "$CHANGED" | grep -q '^clusters/homelab/'; then
+              RUN_ARGOCD=true
+              K8S_PATHS=$(echo "$CHANGED" | grep '^clusters/homelab/' | tr '\n' ',')
+            fi
+            if echo "$CHANGED" | grep -qE '^hosts/(ansible|liferaft|forge|claw)/'; then
+              RUN_ANSIBLE=true
+            fi
+            if echo "$CHANGED" | grep -q '^hosts/komodo/resources\.toml$'; then
+              RUN_KOMODO=true
+            fi
+          fi
+
+          ANY=false
+          if [ "$RUN_ARGOCD" = "true" ] || [ "$RUN_ANSIBLE" = "true" ] || [ "$RUN_KOMODO" = "true" ]; then
+            ANY=true
+          fi
+
+          echo "run_argocd=$RUN_ARGOCD" >> "$GITHUB_OUTPUT"
+          echo "run_ansible=$RUN_ANSIBLE" >> "$GITHUB_OUTPUT"
+          echo "run_komodo=$RUN_KOMODO" >> "$GITHUB_OUTPUT"
+          echo "changed_k8s_paths=$K8S_PATHS" >> "$GITHUB_OUTPUT"
+          echo "any_deploy=$ANY" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    name: Deploy Over Tailnet
+    needs: detect
+    if: needs.detect.outputs.any_deploy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout validated commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.detect.outputs.sha }}
+
+      - name: Connect ephemeral runner to Homelab Tailnet
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:k8s
+          args: --accept-routes --accept-dns=true
+
+      - name: Verify Tailnet route to internal-gateway (10.0.30.10)
+        run: |
+          set -euo pipefail
+          tailscale status --peers=false
+          # Ensure internal-gateway FQDNs resolve cleanly with full Let's Encrypt TLS verification
+          for host in argocd.infra.zefirsroyal.cloud komodo.infra.zefirsroyal.cloud; do
+            if ! getent hosts "$host" >/dev/null 2>&1; then
+              echo "10.0.30.10 $host" | sudo tee -a /etc/hosts >/dev/null
+            fi
+          done
+          curl -fsS --max-time 10 https://argocd.infra.zefirsroyal.cloud/healthz >/dev/null
+          echo "Tailnet -> internal-gateway (10.0.30.10) TLS OK!"
+
+      - name: Sync Changed Applications in Argo CD
+        if: needs.detect.outputs.run_argocd == 'true'
+        env:
+          ARGOCD_AUTH_TOKEN: ${{ secrets.ARGOCD_AUTH_TOKEN }}
+          CHANGED_PATHS: ${{ needs.detect.outputs.changed_k8s_paths }}
+          TARGET_REV: ${{ needs.detect.outputs.sha }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ARGOCD_AUTH_TOKEN:-}" ]; then
+            echo "::warning::ARGOCD_AUTH_TOKEN secret is not set; skipping immediate Argo CD sync (Argo CD will still reconcile on its 3m poll)."
+            exit 0
+          fi
+          python3 - <<'PY'
+          import json, os, sys, time, urllib.error, urllib.parse, urllib.request
+
+          BASE = "https://argocd.infra.zefirsroyal.cloud/api/v1"
+          TOKEN = os.environ["ARGOCD_AUTH_TOKEN"].strip()
+          CHANGED = [p for p in os.environ.get("CHANGED_PATHS", "").split(",") if p]
+          TARGET_REV = os.environ["TARGET_REV"].strip()
+          DRY_RUN = os.environ.get("DRY_RUN", "false").lower() == "true"
+
+          def api(method, path, body=None):
+              data = json.dumps(body).encode() if body is not None else None
+              req = urllib.request.Request(
+                  f"{BASE}{path}",
+                  data=data,
+                  method=method,
+                  headers={
+                      "Authorization": f"Bearer {TOKEN}",
+                      "Content-Type": "application/json",
+                  },
+              )
+              with urllib.request.urlopen(req, timeout=30) as r:
+                  return json.loads(r.read().decode())
+
+          apps = api("GET", "/applications").get("items", [])
+          matched = []
+          shared_change = any(
+              p.startswith("clusters/homelab/bootstrap/") or "/_components/" in p
+              for p in CHANGED
+          )
+
+          for app in apps:
+              name = app["metadata"]["name"]
+              src = (app.get("spec") or {}).get("source") or {}
+              app_path = (src.get("path") or "").rstrip("/")
+              sync_st = ((app.get("status") or {}).get("sync") or {}).get("status", "")
+              if not CHANGED:
+                  # Manual argocd/all dispatch: sync any OutOfSync apps
+                  if sync_st != "Synced":
+                      matched.append(name)
+              elif shared_change and app_path:
+                  if sync_st != "Synced" or name.startswith("infra-00-"):
+                      matched.append(name)
+              elif app_path and any(p == app_path or p.startswith(app_path + "/") for p in CHANGED):
+                  matched.append(name)
+
+          matched = sorted(set(matched))
+          print(f"Target revision: {TARGET_REV[:8]} | Matched Argo CD apps ({len(matched)}): {matched}")
+
+          summary_lines = [
+              f"### Argo CD Tailscale Sync (`{TARGET_REV[:8]}`)",
+              "",
+              "| Application | Sync | Health | Revision |",
+              "| :--- | :--- | :--- | :--- |",
+          ]
+
+          if not matched:
+              summary_lines.append("| *(all matched apps already synced)* | Synced | Healthy | - |")
+          else:
+              for name in matched:
+                  # Hard refresh first
+                  api("GET", f"/applications/{urllib.parse.quote(name)}?refresh=hard")
+                  if not DRY_RUN:
+                      try:
+                          api("POST", f"/applications/{urllib.parse.quote(name)}/sync", {
+                              "revision": TARGET_REV,
+                              "prune": True,
+                              "syncOptions": {
+                                  "items": [
+                                      "CreateNamespace=true",
+                                      "ServerSideApply=true",
+                                      "SkipDryRunOnMissingResource=true",
+                                      "RespectIgnoreDifferences=true",
+                                  ]
+                              },
+                          })
+                      except urllib.error.HTTPError as e:
+                          err_txt = e.read().decode(errors="ignore")
+                          if e.code == 400 and "another operation is already in progress" in err_txt:
+                              print(f"  {name}: sync already in progress, waiting...")
+                          else:
+                              raise
+
+              deadline = time.time() + 240
+              final = {}
+              while time.time() < deadline:
+                  pending = []
+                  for name in matched:
+                      st = api("GET", f"/applications/{urllib.parse.quote(name)}").get("status", {})
+                      s = (st.get("sync") or {}).get("status", "Unknown")
+                      h = (st.get("health") or {}).get("status", "Unknown")
+                      r = ((st.get("sync") or {}).get("revision") or "")[:8]
+                      final[name] = (s, h, r)
+                      if DRY_RUN:
+                          continue
+                      if s != "Synced" or h not in ("Healthy", "Suspended"):
+                          pending.append((name, s, h))
+                  if not pending:
+                      break
+                  print(f"Waiting on {len(pending)} app(s): {pending}")
+                  time.sleep(6)
+
+              failed = []
+              for name in matched:
+                  s, h, r = final[name]
+                  summary_lines.append(f"| `{name}` | {s} | {h} | `{r}` |")
+                  if not DRY_RUN and (s != "Synced" or h not in ("Healthy", "Suspended")):
+                      failed.append((name, s, h))
+
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as fh:
+                  fh.write("\n".join(summary_lines) + "\n\n")
+
+              if failed:
+                  print(f"ERROR: Apps did not converge within timeout: {failed}", file=sys.stderr)
+                  sys.exit(1)
+          PY
+
+      - name: Converge Non-K8s Fleet via Ansible Over Tailscale
+        if: needs.detect.outputs.run_ansible == 'true'
+        env:
+          ANSIBLE_SSH_PRIVATE_KEY: ${{ secrets.ANSIBLE_SSH_PRIVATE_KEY }}
+          ANSIBLE_LIMIT: ${{ inputs.ansible_limit || 'all' }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ANSIBLE_SSH_PRIVATE_KEY:-}" ]; then
+            echo "::warning::ANSIBLE_SSH_PRIVATE_KEY secret is not set; skipping automated Ansible convergence."
+            exit 0
+          fi
+          pip install --quiet ansible-core
+          eval "$(ssh-agent -s)"
+          printf '%s\n' "$ANSIBLE_SSH_PRIVATE_KEY" | ssh-add -
+          mkdir -p ~/.ssh
+          cat > ~/.ssh/config <<'EOF'
+          Host 10.0.*
+            StrictHostKeyChecking accept-new
+            UserKnownHostsFile /dev/null
+            LogLevel ERROR
+            ConnectTimeout 10
+          EOF
+          chmod 600 ~/.ssh/config
+
+          EXTRA=""
+          if [ "$DRY_RUN" = "true" ]; then
+            EXTRA="--check"
+          fi
+          cd hosts/ansible
+          ansible-playbook site.yml --limit "$ANSIBLE_LIMIT" --diff $EXTRA
+
+      - name: Trigger Komodo Resource Sync Over Tailscale
+        if: needs.detect.outputs.run_komodo == 'true'
+        env:
+          KOMODO_API_KEY: ${{ secrets.KOMODO_API_KEY }}
+          KOMODO_API_SECRET: ${{ secrets.KOMODO_API_SECRET }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KOMODO_API_KEY:-}" ] || [ -z "${KOMODO_API_SECRET:-}" ]; then
+            echo "::warning::KOMODO_API_KEY / KOMODO_API_SECRET not set; skipping Komodo sync trigger."
+            exit 0
+          fi
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "Dry-run enabled; skipping Komodo RunSync execution."
+            exit 0
+          fi
+          curl -fsS -X POST https://komodo.infra.zefirsroyal.cloud/execute \
+            -H "Content-Type: application/json" \
+            -H "X-Api-Key: ${KOMODO_API_KEY}" \
+            -H "X-Api-Secret: ${KOMODO_API_SECRET}" \
+            -d '{"type":"RunSync","params":{"sync":"homelab-fleet"}}'
+          echo "Triggered Komodo homelab-fleet ResourceSync!"

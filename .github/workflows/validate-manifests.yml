@@ -1,14 +1,19 @@
 name: Validate GitOps Manifests & Secret Hygiene
 
-on:
+on: # yamllint disable-line rule:truthy
   pull_request:
     branches: [main]
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
   pull-requests: write
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   gitleaks:
@@ -27,22 +32,41 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install kustomize & kubeconform & yamllint
+      - name: Install kustomize, kubeconform, and yamllint
         run: |
           curl -sSL https://raw.githubusercontent.com/kubernetes-sigs/kustomize/master/hack/install_kustomize.sh | bash
           sudo mv kustomize /usr/local/bin/
           curl -sSL https://github.com/yannh/kubeconform/releases/latest/download/kubeconform-linux-amd64.tar.gz | tar -xz -C /tmp kubeconform
           sudo mv /tmp/kubeconform /usr/local/bin/
-          pip install yamllint
-      - name: Run yamllint on clusters/ and talos/
+          pip install --quiet yamllint
+      - name: Run yamllint on clusters/, talos/, and hosts/
         run: yamllint -c .yamllint.yml clusters/ talos/ hosts/
       - name: Build & Schema-Validate All Kustomize Overlays
         run: |
           set -euo pipefail
           for dir in $(find clusters/homelab -name kustomization.yaml -not -path '*/_components/*' -exec dirname {} \; | sort); do
             echo "==> Validating $dir"
-            kustomize build --enable-helm "$dir" | kubeconform -strict -ignore-missing-schemas -summary
+            kustomize build --enable-helm --load-restrictor LoadRestrictionsNone "$dir" \
+              | kubeconform -strict -ignore-missing-schemas -summary
           done
+
+  ansible-and-scripts:
+    name: Ansible Syntax + ShellCheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ansible-core
+        run: pip install --quiet ansible-core
+      - name: Ansible playbook syntax check
+        working-directory: hosts/ansible
+        run: ansible-playbook site.yml --syntax-check
+      - name: ShellCheck operational scripts
+        run: |
+          shellcheck -S error \
+            talos/render.sh \
+            hosts/liferaft/ups-shutdown.sh \
+            hosts/liferaft/ups-watchdog.sh \
+            hosts/forge/create-vm.sh
 
   pr-diff:
     name: Render Kustomize Diff on PR
@@ -66,7 +90,7 @@ jobs:
         id: diff
         run: |
           set -euo pipefail
-          CHANGED=$(git -C head diff --name-only origin/${{ github.base_ref }}...HEAD -- clusters/homelab || true)
+          CHANGED=$(git -C head diff --name-only "origin/${{ github.base_ref }}...HEAD" -- clusters/homelab || true)
           if [ -z "$CHANGED" ]; then
             echo "has_diff=false" >> "$GITHUB_OUTPUT"
             exit 0
@@ -83,8 +107,8 @@ jobs:
           done | sort -u)
           : > /tmp/rendered.diff
           for d in $DIRS; do
-            kustomize build --enable-helm "base/$d" > /tmp/base.yaml 2>/dev/null || : > /tmp/base.yaml
-            kustomize build --enable-helm "head/$d" > /tmp/head.yaml 2>/dev/null || : > /tmp/head.yaml
+            kustomize build --enable-helm --load-restrictor LoadRestrictionsNone "base/$d" > /tmp/base.yaml 2>/dev/null || : > /tmp/base.yaml
+            kustomize build --enable-helm --load-restrictor LoadRestrictionsNone "head/$d" > /tmp/head.yaml 2>/dev/null || : > /tmp/head.yaml
             echo "### \`$d\`" >> /tmp/rendered.diff
             echo '```diff' >> /tmp/rendered.diff
             diff -u /tmp/base.yaml /tmp/head.yaml | head -n 120 >> /tmp/rendered.diff || true

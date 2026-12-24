@@ -24,18 +24,19 @@
 | `10.0.0.11–13` | Proxmox VE hosts | `s1` (`.11`), `s2` (`.12`), `s3` (`.13`) |
 | `10.0.3.1`, `.5` | TrueNAS storage | `s1.truenas` `jabberwock` (`.3.1`), `s3.truenas` `floof` (`.3.5`) |
 | `10.0.10.50–52` | Out-of-Band Liferaft Pis | VIP `.50`, `pi-1` `.51`, `pi-2` `.52` (Blocky, Tailscale, Gatus, NUT) |
-| `10.0.15.10` | `claw` Docker VM | Rakazo sandboxes (`nftables` egress-locked from LAN/infra) |
+| `10.0.194.215` | `claw` Docker VM | Rakazo sandboxes (`nftables` egress-locked from LAN/infra) |
 | `10.0.15.20` | `forge` Dev/Agent VM | Dedicated Option B trusted devbox on `s1` (16c/24G, Bazel remote, Tailscale, Rex, T3, Capy) |
-| `10.0.20.10–14` | Talos Cluster | Control-plane VIP `.10`; `t1` (`.11`), `t2` (`.12`), `t3` (`.13`), `t4`/`s7` GPU (`.14`) |
+| `10.0.20.10–14` | Talos Cluster | Control-plane VIP `.10`; `t1` (`.11`), `t2` (`.12`), `t3` (`.13`, tainted `qvo-wear`), `t4`/`s7` GPU (`.14`) |
 | `10.0.30.10` | Envoy `internal-gateway` | All private `*.zefirsroyal.cloud` & `*.infra.zefirsroyal.cloud` |
 | `10.0.30.20–42` | Internal L4 VIPs | `.20` Authentik LDAP, `.21` EMQX 3-node MQTT cluster (auth+ACL), `.22` Bazel frontend, `.25` Bazel scheduler, `.26` VictoriaLogs syslog, `.42` HA HomeKit HAP |
-| `10.50.0.0/24` | **VLAN 50 DMZ** | `.10` Envoy `public-gateway` (`i`/`zipline`, `go`/`snapp`, `hooks`/`/api/webhook/`), `.20` `infrared` MC (`25565`), `.21` Palworld |
+| `10.50.0.0/24` | **VLAN 50 DMZ** | `.10` Envoy `public-gateway` (`i`/`zipline`, `go`/`snapp`, `hooks`/`/api/webhook/` with gVisor FluentPet HMAC guard), `.20` `infrared` MC (`25565`), `.21` Palworld |
 | `10.0.200.10–250` | UniFi `Servers` DHCP | Never place static hosts here |
 
 ## 3. Storage & Database Contract
-- **Tier 1 HA SSD (`piraeus-ha`)**: 3-way DRBD9 across `t1`/`t2`/`t3` — Smart Home, Identity, Vaultwarden, critical configs. Survives TrueNAS outages.
-- **Tier 2 Local NVMe (`local-path`)**: CNPG `postgres-core` (×3), `postgres-dmz` (×2), Dragonfly (×3), RabbitMQ (×3), `bazel-cache`.
-- **Tier 3 Bulk NFS**: `floof-nfs` (`10.0.3.5`, `floofpool` — SeaweedFS volumes, Immich static PV, Rakazo homes) and `jabberwock-nfs` (`10.0.3.1`, 36 TiB media static PV — `readOnly: true` on Jellyfin/Audiobookshelf).
+- **Tier 1 HA SSD (`piraeus-ha`)**: 2-way DRBD9 across `t1`/`t2` + diskless `t4` tiebreaker (expands to 3-way once `t3` QVO SSD is replaced) — Smart Home, Identity, Vaultwarden, Monitoring, critical configs. Survives TrueNAS outages.
+- **Tier 2 Local NVMe (`local-path`)**: CNPG `postgres-core` (×2, expands to ×3 after `t3` SSD swap), `postgres-dmz` (×2), Dragonfly (×3), RabbitMQ (×3), EMQX (×3), `bazel-cache`.
+- **Tier 3A 10GbE Block iSCSI (`floof-iscsi`, `jabberwock-iscsi`)**: Tuned `democratic-csi` TrueNAS iSCSI (`64K` zvols, `4Kn`, `lz4`, `QueuedCommands=128`) for RWO app volumes (SeaweedFS volume, RomM, Paperless media, Manyfold).
+- **Tier 3B Bulk NFS (`floof-nfs`, `jabberwock-nfs`)**: `floofpool` (`10.0.3.5` — Immich static PV, Rakazo homes) and `jabberwock` (`10.0.3.1`, 36 TiB media static PV — `readOnly: true` on Jellyfin/Audiobookshelf).
 - **Tier 4 Object Storage (S3)**: **SeaweedFS** behind `s3.storage.svc.cluster.local:8333` with strict per-bucket IAM keys (never root keys).
 - **Databases**: `postgres-core` (CNPG PG 18 + VectorChord in `databases`) for internal apps; isolated `postgres-dmz` (PG 18 in `databases-dmz`) for DMZ apps.
 

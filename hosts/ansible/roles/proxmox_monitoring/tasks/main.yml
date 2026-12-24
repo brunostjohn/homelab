@@ -90,6 +90,22 @@
         state: started
         daemon_reload: true
 
+- name: Disable retired corosync-qdevice unit on Proxmox hosts (3-node quorum is native)
+  ansible.builtin.systemd:
+    name: corosync-qdevice.service
+    enabled: false
+    state: stopped
+  failed_when: false
+
+- name: Mask zfs-import-scan on TrueNAS hypervisors so Proxmox never imports passthrough ZFS pools
+  when: truenas_vmid is defined
+  ansible.builtin.systemd:
+    name: zfs-import-scan.service
+    enabled: false
+    masked: true
+    state: stopped
+  failed_when: false
+
 - name: Tune open-iscsi initiator defaults on Proxmox hosts for 10GbE
   ansible.builtin.lineinfile:
     path: /etc/iscsi/iscsid.conf

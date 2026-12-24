@@ -9,6 +9,8 @@ defaultRules:
     KubeMemoryOvercommit: true
     InfoInhibitor: true
     KubeProxyDown: true
+    KubeControllerManagerDown: true
+    KubeSchedulerDown: true
     NodeSystemSaturation: true
     NodeDiskIOSaturation: true
     KubePersistentVolumeFillingUp: true
@@ -16,6 +18,10 @@ defaultRules:
     TargetDown: true
 
 kubeProxy:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
   enabled: false
 
 prometheusOperator:

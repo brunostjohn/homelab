@@ -16,8 +16,9 @@ spec:
             type: PathPrefix
             value: /novnc
       backendRefs:
-        - name: rakazo-computer-screens
-          port: 5173
+        - group: gateway.envoyproxy.io
+          kind: Backend
+          name: rakazo-computer-screens
     - matches:
         - path:
             type: PathPrefix

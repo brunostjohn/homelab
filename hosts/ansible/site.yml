@@ -2,11 +2,19 @@
 # Master declarative fleet playbook for all 7 non-Talos Linux hosts
 # Run: just hosts-diff [limit]  |  just hosts-apply [limit]
 
-- name: Shared baseline (unattended-upgrades) across all Linux hosts
+- name: Shared baseline (unattended-upgrades + CI deploy pubkey) across all Linux hosts
   hosts: all
   become: true
   roles:
     - unattended_upgrades
+  tasks:
+    - name: Ensure GitHub Actions CI-Ansible deploy public key is authorized
+      ansible.builtin.lineinfile:
+        path: "{{ '/root/.ssh/authorized_keys' if ansible_user == 'root' else '/home/' + ansible_user + '/.ssh/authorized_keys' }}"
+        line: "{{ ci_ansible_pubkey }}"
+        create: true
+        owner: "{{ ansible_user }}"
+        mode: "0600"
 
 - name: Proxmox VE hypervisors (reboot status + TrueNAS ZFS & zero-noise SMART metrics)
   hosts: proxmox

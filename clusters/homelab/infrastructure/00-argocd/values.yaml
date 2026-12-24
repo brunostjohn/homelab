@@ -12,8 +12,25 @@ configs:
     url: https://argocd.infra.zefirsroyal.cloud
     kustomize.buildOptions: "--enable-helm --load-restrictor LoadRestrictionsNone"
     admin.enabled: "true"
+    accounts.ci-deployer: apiKey
     exec.enabled: "false"
     statusbadge.enabled: "true"
+    resource.customizations.health.PersistentVolumeClaim: |
+      hs = {}
+      if obj.status ~= nil then
+        if obj.status.phase == "Bound" then
+          hs.status = "Healthy"
+          hs.message = "PVC is bound"
+          return hs
+        elseif obj.status.phase == "Pending" then
+          hs.status = "Healthy"
+          hs.message = "PVC is pending (WaitForFirstConsumer / scaled-to-zero workload)"
+          return hs
+        end
+      end
+      hs.status = "Progressing"
+      hs.message = "Waiting for PVC status"
+      return hs
     oidc.config: |
       name: Authentik
       issuer: https://auth.zefirsroyal.cloud/application/o/argocd/
@@ -27,6 +44,10 @@ configs:
       g, authentik Admins, role:admin
       g, Server Management Admin Users, role:admin
       g, Server Management Viewer Users, role:readonly
+      p, role:ci-deployer, applications, get, */*, allow
+      p, role:ci-deployer, applications, sync, */*, allow
+      p, role:ci-deployer, applications, action/*, */*, allow
+      g, ci-deployer, role:ci-deployer
 
 controller:
   replicas: 1

@@ -5,6 +5,7 @@ all:
     homelab_repo_root: "{{ playbook_dir }}/../.."
     komodo_core_pubkey: "MCowBQYDK2VuAyEAc9SbW1KlUsY3m0gSXS1/rSCWV+DICImqstn8y1qIZ2c=.28APolILuHEVcSlgh7RB34lo/nQRx0Ht9mPaLHnH0a8="
     komodo_periphery_image: "ghcr.io/moghtech/komodo-periphery:2.4.0"
+    ci_ansible_pubkey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEm1jos4gTyoyEss+thRHu7kP33+Mqps9IKSXSWQXUI github-actions-ci-ansible@homelab"
 
   children:
     proxmox:

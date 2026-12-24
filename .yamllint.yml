@@ -1,3 +1,5 @@
+ignore: |
+  **/charts/**
 rules:
   braces: disable
   brackets: enable
