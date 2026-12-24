@@ -129,10 +129,20 @@ export function createPrometheusClient({ baseUrl, fetchImpl = fetch }) {
     const url = `${baseUrl}/api/v1/query?query=${encodeURIComponent(expr)}`;
     const resp = await fetchImpl(url, { signal: AbortSignal.timeout(5000) });
     if (!resp.ok) {
-      throw new Error(`Prometheus query failed (${resp.status})`);
+      const txt = await resp.text().catch(() => "");
+      throw new Error(`Prometheus query failed (${resp.status}): ${txt.slice(0, 120)}`);
     }
     const json = await resp.json();
     return json?.data?.result || [];
+  }
+
+  async function safeQuery(expr) {
+    try {
+      return await query(expr);
+    } catch (err) {
+      log("WARN", "Individual Prometheus query failed", { expr: expr.slice(0, 80), error: err?.message });
+      return [];
+    }
   }
 
   function scalar(rows) {
@@ -154,16 +164,16 @@ export function createPrometheusClient({ baseUrl, fetchImpl = fetch }) {
         mcRows,
         palRows,
       ] = await Promise.all([
-        query('100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle",instance=~"10\\.0\\.20\\.(11|12|13|14):9100"}[2m])) * 100)'),
-        query('ALERTS{alertstate="firing",alertname!~"Watchdog|InfoInhibitor"}'),
-        query('(sum(increase(blocky_client_response_total{response_type="BLOCKED"}[24h])) / clamp_min(sum(increase(blocky_client_response_total[24h])), 1)) * 100'),
-        query('max(unpoller_device_wan_receive_rate_bytes) * 8 / 1000000'),
-        query('max(unpoller_device_wan_transmit_rate_bytes) * 8 / 1000000'),
-        query('sum(rate(buildbarn_blobstore_blob_access_operations_blob_size_bytes_count[2m]))'),
-        query('sum(rate(container_cpu_usage_seconds_total{namespace=~"ai|tools",pod=~"cliproxy.*|bazel-linux-worker.*|open-webui-ollama.*|comfyui.*"}[2m]))'),
-        query('sum(rate(container_network_receive_bytes_total{namespace="ai",pod=~"cliproxy.*|open-webui-ollama.*|comfyui.*"}[2m])) / 1024'),
-        query('sum(minecraft_status_players_online_count)'),
-        query('sum(palworld_player_count)'),
+        safeQuery('100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle",instance=~"10[.]0[.]20[.](11|12|13|14):9100"}[2m])) * 100)'),
+        safeQuery('ALERTS{alertstate="firing",alertname!~"Watchdog|InfoInhibitor"}'),
+        safeQuery('(sum(increase(blocky_client_response_total{response_type="BLOCKED"}[24h])) / clamp_min(sum(increase(blocky_client_response_total[24h])), 1)) * 100'),
+        safeQuery('max(unpoller_device_wan_receive_rate_bytes) * 8 / 1000000'),
+        safeQuery('max(unpoller_device_wan_transmit_rate_bytes) * 8 / 1000000'),
+        safeQuery('sum(rate(buildbarn_blobstore_blob_access_operations_blob_size_bytes_count[2m]))'),
+        safeQuery('sum(rate(container_cpu_usage_seconds_total{namespace=~"ai|tools",pod=~"cliproxy.*|bazel-linux-worker.*|open-webui-ollama.*|comfyui.*"}[2m]))'),
+        safeQuery('sum(rate(container_network_receive_bytes_total{namespace="ai",pod=~"cliproxy.*|open-webui-ollama.*|comfyui.*"}[2m])) / 1024'),
+        safeQuery('sum(minecraft_status_players_online_count)'),
+        safeQuery('sum(palworld_player_count)'),
       ]);
 
       const ipToName = {
