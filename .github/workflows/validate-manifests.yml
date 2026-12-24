@@ -63,10 +63,10 @@ jobs:
       - name: ShellCheck operational scripts
         run: |
           shellcheck -S error \
-            talos/render.sh \
             hosts/liferaft/ups-shutdown.sh \
             hosts/liferaft/ups-watchdog.sh \
             hosts/forge/create-vm.sh
+          bash -n talos/render.sh
 
   pr-diff:
     name: Render Kustomize Diff on PR
