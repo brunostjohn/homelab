@@ -43,8 +43,8 @@ ntp:
 apiVersion: v1alpha1
 kind: ResolverConfig
 nameservers:
+  - address: 10.0.10.50
   - address: 10.0.0.1
-  - address: 1.1.1.1
 searchDomains:
   disableDefault: true
 hostDNS:
