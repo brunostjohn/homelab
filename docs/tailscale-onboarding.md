@@ -57,7 +57,7 @@ Before onboarding devices, verify these four settings in the **[Tailscale Admin 
 Tailscale ACLs (`grants`, `tagOwners`, `autoApprovers`, `ssh`, and built-in security `tests`) and DNS (`magicDNS` + `zefirsroyal.cloud` Split DNS) are **managed declaratively via GitOps** (zero Terraform, zero emails in Git):
 - Policy file: [`tailscale/policy.hujson`](../tailscale/policy.hujson)
 - DNS config: [`tailscale/dns.json`](../tailscale/dns.json)
-- Workflow: [`.github/workflows/tailscale-gitops.yml`](../.github/workflows/tailscale-gitops.yml) (`tailscale/gitops-acl-action@v2` + `tailscale/sync-dns.py`) — validates & runs policy assertions on every PR, and applies on push to `main`.
+- Workflow: [`.github/workflows/tailscale-gitops.yml`](../.github/workflows/tailscale-gitops.yml) (`tailscale/gitops-acl-action@v1.5.2` + `tailscale/sync-dns.py`) — validates & runs policy assertions on every PR, and applies on push to `main`.
 
 ### Reference Tailscale Policy Overview
 

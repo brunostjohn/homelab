@@ -46,7 +46,7 @@ jobs:
 
       - name: Test Tailscale ACL Policy (PR / test mode)
         if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'test')
-        uses: tailscale/gitops-acl-action@v2
+        uses: tailscale/gitops-acl-action@v1.5.2
         with:
           tailnet: ${{ env.TS_TAILNET }}
           oauth-client-id: ${{ secrets.TS_GITOPS_OAUTH_CLIENT_ID }}
@@ -56,7 +56,7 @@ jobs:
 
       - name: Apply Tailscale ACL Policy (main / apply mode)
         if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.mode == 'apply')
-        uses: tailscale/gitops-acl-action@v2
+        uses: tailscale/gitops-acl-action@v1.5.2
         with:
           tailnet: ${{ env.TS_TAILNET }}
           oauth-client-id: ${{ secrets.TS_GITOPS_OAUTH_CLIENT_ID }}

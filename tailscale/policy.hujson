@@ -1,5 +1,5 @@
 // Declarative Tailscale Tailnet Policy for brunostjohn.github
-// Managed via GitOps (.github/workflows/tailscale-gitops.yml + tailscale/gitops-acl-action@v2).
+// Managed via GitOps (.github/workflows/tailscale-gitops.yml + tailscale/gitops-acl-action@v1.5.2).
 // PUBLIC REPO INVARIANT: Never put personal emails here — use autogroups & tags only.
 {
 	"tagOwners": {
