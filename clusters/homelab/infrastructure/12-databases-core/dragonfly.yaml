@@ -7,7 +7,7 @@ metadata:
   namespace: databases
 spec:
   replicas: 3
-  image: docker.dragonflydb.io/dragonflydb/dragonfly:v1.36.0
+  image: docker.dragonflydb.io/dragonflydb/dragonfly:v1.40.2@sha256:18afa43e911f1dff18c7d1eb452361876d9702bb1cdff5c5d75c69617a4065c9
   priorityClassName: homelab-critical
   podSecurityContext:
     runAsNonRoot: true
