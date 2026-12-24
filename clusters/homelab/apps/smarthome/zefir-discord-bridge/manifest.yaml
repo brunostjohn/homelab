@@ -24,6 +24,8 @@ metadata:
   namespace: smarthome
   labels:
     app.kubernetes.io/name: zefir-discord-bridge
+  annotations:
+    reloader.stakater.com/auto: "true"
 spec:
   replicas: 1
   strategy:
@@ -72,6 +74,14 @@ spec:
                 secretKeyRef:
                   name: hassio-secrets
                   key: ZEFIR_WORDS_WORDONLY_DISCORD_WEBHOOK_URL
+            - name: ZEFIR_DISCORD_BOT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: hassio-secrets
+                  key: ZEFIR_DISCORD_BOT_TOKEN
+                  optional: true
+            - name: TEACHER_REACTION_EMOJIS
+              value: "🧑,🙋,🙋‍♂️,🙋‍♀️,👤,👨,👩,❌,🚫,✖️,🗣️"
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

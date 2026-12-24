@@ -290,6 +290,107 @@ test("stale untracked interaction.updated (>10m old) is ignored without spamming
   store.close();
 });
 
+test("Discord reaction marks interaction as said by human, survives delayed FluentPet null update, and un-reacting reverts it", async () => {
+  const store = openStore(":memory:");
+  const { calls, fetchImpl } = makeFakeDiscordFetch();
+  const discord = createDiscordClient({
+    embedWebhookUrl: "https://discord.com/api/webhooks/111/embed-tok",
+    wordOnlyWebhookUrl: "https://discord.com/api/webhooks/222/wordonly-tok",
+    fetchImpl,
+  });
+  const processor = createProcessor({ store, discord, catalog });
+
+  // 1. Zefir presses Play -> Carpet
+  const r1 = await processor.handleEvent({
+    id: "evt-rx-1",
+    type: "press.created",
+    payload: {
+      button: { id: "b1", name: "Play", normalized_word: "play" },
+      pusher: null,
+      interaction: { id: "int_rx", position: 0 },
+    },
+  });
+  await processor.handleEvent({
+    id: "evt-rx-2",
+    type: "press.created",
+    payload: {
+      button: { id: "b2", name: "Carpet", normalized_word: "carpet" },
+      pusher: null,
+      interaction: { id: "int_rx", position: 1 },
+    },
+  });
+  const wordOnlyId = r1.wordonly_msg_id;
+  const embedId = r1.embed_msg_id;
+
+  // 2. Unrelated reaction (😂) is ignored
+  const ignored = await processor.handleDiscordReaction({
+    action: "add",
+    messageId: embedId,
+    emojiName: "😂",
+    userId: "u1",
+    displayName: "Bruno",
+    isBot: false,
+  });
+  assert.equal(ignored.ignored, true);
+  assert.equal(calls.length, 4);
+
+  // 3. Bruno reacts with 🧑 on the BIG EMBED message -> strikes word-only AND deletes embed!
+  const marked = await processor.handleDiscordReaction({
+    action: "add",
+    messageId: embedId,
+    emojiName: "🧑",
+    userId: "u1",
+    displayName: "Bruno",
+    isBot: false,
+  });
+  assert.equal(marked.action, "strikethrough_and_deleted_embed");
+  assert.equal(marked.is_teacher, true);
+  assert.equal(calls.length, 6);
+  assert.equal(calls[4].method, "PATCH");
+  assert.equal(calls[4].body.content, "~~PLAY! → Carpet 🧶~~ *(said by Bruno)*");
+  assert.equal(calls[5].method, "DELETE");
+  assert.match(calls[5].url, new RegExp(`/messages/${embedId}$`));
+
+  // 4. Delayed FluentPet interaction.updated with pusher: null MUST NOT undo Bruno's reaction!
+  const delayed = await processor.handleEvent({
+    id: "evt-rx-3",
+    type: "interaction.updated",
+    payload: {
+      pusher: null,
+      interaction: {
+        id: "int_rx",
+        press_count: 2,
+        presses: [
+          { name: "Play", normalized_word: "play", press_order: 0 },
+          { name: "Carpet", normalized_word: "carpet", press_order: 1 },
+        ],
+      },
+    },
+  });
+  assert.equal(delayed.action, "noop");
+  assert.equal(delayed.is_teacher, true);
+  assert.equal(calls.length, 6);
+
+  // 5. Removing reaction on word-only message cleanly undoes it (un-strikes + re-posts embed)!
+  const undone = await processor.handleDiscordReaction({
+    action: "remove",
+    messageId: wordOnlyId,
+    emojiName: "🧑",
+    userId: "u1",
+    displayName: "Bruno",
+    isBot: false,
+  });
+  assert.equal(undone.action, "posted");
+  assert.equal(undone.is_teacher, false);
+  assert.equal(calls.length, 8);
+  assert.equal(calls[6].method, "PATCH");
+  assert.equal(calls[6].body.content, "PLAY! → Carpet 🧶");
+  assert.equal(calls[7].method, "POST");
+  assert.equal(calls[7].body.embeds[0].title, "Play → Carpet");
+
+  store.close();
+});
+
 test("all 9 connected FluentPet buttons exist in catalog with valid bluemoji.io URLs", () => {
   const connected = [
     "all done",

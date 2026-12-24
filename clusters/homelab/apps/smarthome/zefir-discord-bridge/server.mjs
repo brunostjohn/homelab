@@ -10,6 +10,22 @@ const AUTHOR_ICON_URL = "https://media.tenor.com/hxY0c0sHYx0AAAAM/monkey-thinkin
 const SENTENCE_GALLERY_URL = "https://bluemoji.io/#zefir-sentence";
 const MAX_BODY_BYTES = 131072;
 const UNTRACKED_UPDATE_MAX_AGE_MS = 10 * 60 * 1000;
+const DISCORD_GATEWAY_URL = "wss://gateway.discord.gg/?v=10&encoding=json";
+const INTENT_GUILD_MESSAGE_REACTIONS = 1 << 10; // Non-privileged intent
+
+export const DEFAULT_TEACHER_EMOJIS = [
+  "🧑",
+  "🙋",
+  "🙋‍♂️",
+  "🙋‍♀️",
+  "👤",
+  "👨",
+  "👩",
+  "❌",
+  "🚫",
+  "✖️",
+  "🗣️",
+];
 
 function log(level, msg, meta = undefined) {
   const ts = new Date().toISOString();
@@ -19,6 +35,20 @@ function log(level, msg, meta = undefined) {
 
 export function normalizeWord(word) {
   return String(word ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+export function normalizeEmoji(emoji) {
+  return String(emoji ?? "").trim().replace(/\uFE0F/g, "");
+}
+
+export function parseTeacherEmojis(envValue) {
+  const list = envValue
+    ? String(envValue)
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : DEFAULT_TEACHER_EMOJIS;
+  return new Set(list.map(normalizeEmoji));
 }
 
 export function resolveButton(press, catalog) {
@@ -265,6 +295,8 @@ export function openStore(dbPath) {
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
+    CREATE INDEX IF NOT EXISTS idx_interactions_wordonly_msg ON interactions (wordonly_msg_id);
+    CREATE INDEX IF NOT EXISTS idx_interactions_embed_msg ON interactions (embed_msg_id);
     CREATE TABLE IF NOT EXISTS processed_events (
       event_id TEXT PRIMARY KEY,
       received_at TEXT NOT NULL
@@ -272,6 +304,9 @@ export function openStore(dbPath) {
   `);
 
   const stmtGet = db.prepare("SELECT * FROM interactions WHERE interaction_id = ?");
+  const stmtGetByMsg = db.prepare(
+    "SELECT * FROM interactions WHERE wordonly_msg_id = ? OR embed_msg_id = ? LIMIT 1"
+  );
   const stmtUpsert = db.prepare(`
     INSERT INTO interactions (
       interaction_id, presses_json, pusher_json, wordonly_msg_id, embed_msg_id, last_render_hash, created_at, updated_at
@@ -292,20 +327,27 @@ export function openStore(dbPath) {
     "DELETE FROM processed_events WHERE received_at < datetime('now', '-7 days')"
   );
 
+  function hydrate(row) {
+    if (!row) return null;
+    return {
+      interaction_id: row.interaction_id,
+      presses: JSON.parse(row.presses_json),
+      pusher: row.pusher_json ? JSON.parse(row.pusher_json) : null,
+      wordonly_msg_id: row.wordonly_msg_id || null,
+      embed_msg_id: row.embed_msg_id || null,
+      last_render_hash: row.last_render_hash || null,
+      created_at: row.created_at,
+      updated_at: row.updated_at,
+    };
+  }
+
   return {
     getInteraction(id) {
-      const row = stmtGet.get(id);
-      if (!row) return null;
-      return {
-        interaction_id: row.interaction_id,
-        presses: JSON.parse(row.presses_json),
-        pusher: row.pusher_json ? JSON.parse(row.pusher_json) : null,
-        wordonly_msg_id: row.wordonly_msg_id || null,
-        embed_msg_id: row.embed_msg_id || null,
-        last_render_hash: row.last_render_hash || null,
-        created_at: row.created_at,
-        updated_at: row.updated_at,
-      };
+      return hydrate(stmtGet.get(id));
+    },
+    getInteractionByMessageId(messageId) {
+      if (!messageId) return null;
+      return hydrate(stmtGetByMsg.get(String(messageId), String(messageId)));
     },
     saveInteraction(rec) {
       const now = new Date().toISOString();
@@ -356,11 +398,17 @@ function extractPusher(rawPusher) {
   const type = typeof rawPusher.type === "string" ? rawPusher.type : null;
   const name = typeof rawPusher.name === "string" ? rawPusher.name : null;
   const id = typeof rawPusher.id === "string" ? rawPusher.id : null;
+  const source = typeof rawPusher.source === "string" ? rawPusher.source : "fluentpet";
   if (!type && !name && !id) return null;
-  return { id, name, type };
+  return { id, name, type, source };
 }
 
-export function createProcessor({ store, discord, catalog }) {
+export function createProcessor({
+  store,
+  discord,
+  catalog,
+  teacherEmojis = parseTeacherEmojis(),
+}) {
   const locks = new Map();
 
   async function withLock(key, fn) {
@@ -380,6 +428,55 @@ export function createProcessor({ store, discord, catalog }) {
         locks.delete(key);
       }
     }
+  }
+
+  async function syncInteractionToDiscord(existing, interactionId, presses, pusher) {
+    const teacher = isTeacherPusher(pusher);
+    const wordOnlyPayload = buildWordOnlyPayload(presses, pusher, catalog);
+    const embedPayload = teacher ? null : buildEmbedPayload(presses, catalog);
+    const renderHash = JSON.stringify({
+      teacher,
+      wordOnly: wordOnlyPayload.content,
+      embed: embedPayload,
+    });
+
+    let wordonlyMsgId = existing?.wordonly_msg_id || null;
+    let embedMsgId = existing?.embed_msg_id || null;
+    const needsDiscordSync =
+      existing?.last_render_hash !== renderHash ||
+      !wordonlyMsgId ||
+      (!teacher && !embedMsgId) ||
+      (teacher && Boolean(embedMsgId));
+
+    let discordAction = "noop";
+    if (needsDiscordSync) {
+      wordonlyMsgId = await discord.upsertWordOnly(wordonlyMsgId, wordOnlyPayload);
+      if (teacher) {
+        if (embedMsgId) {
+          await discord.deleteEmbed(embedMsgId);
+          embedMsgId = null;
+          discordAction = "strikethrough_and_deleted_embed";
+        } else {
+          discordAction = "strikethrough_only";
+        }
+      } else {
+        const hadEmbed = Boolean(embedMsgId);
+        embedMsgId = await discord.upsertEmbed(embedMsgId, embedPayload);
+        discordAction = hadEmbed ? "edited_sentence" : "posted";
+      }
+    }
+
+    store.saveInteraction({
+      interaction_id: interactionId,
+      presses,
+      pusher,
+      wordonly_msg_id: wordonlyMsgId,
+      embed_msg_id: embedMsgId,
+      last_render_hash: renderHash,
+      created_at: existing?.created_at,
+    });
+
+    return { teacher, discordAction, wordonlyMsgId, embedMsgId };
   }
 
   async function handleEvent(body) {
@@ -478,9 +575,15 @@ export function createProcessor({ store, discord, catalog }) {
             }))
           );
         }
-        // On interaction.updated, payload.pusher is authoritative (null means learner/unassigned).
+        // On interaction.updated, payload.pusher is authoritative UNLESS it is null (unassigned)
+        // and a human already marked this interaction via Discord reaction.
         if ("pusher" in payload) {
-          pusher = extractPusher(payload.pusher);
+          const incomingPusher = extractPusher(payload.pusher);
+          if (incomingPusher) {
+            pusher = incomingPusher;
+          } else if (pusher?.source !== "discord_reaction") {
+            pusher = null;
+          }
         }
       }
 
@@ -489,50 +592,8 @@ export function createProcessor({ store, discord, catalog }) {
         return { ok: true, ignored: true, reason: "empty_presses", interaction_id: interactionId };
       }
 
-      const teacher = isTeacherPusher(pusher);
-      const wordOnlyPayload = buildWordOnlyPayload(presses, pusher, catalog);
-      const embedPayload = teacher ? null : buildEmbedPayload(presses, catalog);
-      const renderHash = JSON.stringify({
-        teacher,
-        wordOnly: wordOnlyPayload.content,
-        embed: embedPayload,
-      });
-
-      let wordonlyMsgId = existing?.wordonly_msg_id || null;
-      let embedMsgId = existing?.embed_msg_id || null;
-      const needsDiscordSync =
-        existing?.last_render_hash !== renderHash ||
-        !wordonlyMsgId ||
-        (!teacher && !embedMsgId) ||
-        (teacher && Boolean(embedMsgId));
-
-      let discordAction = "noop";
-      if (needsDiscordSync) {
-        wordonlyMsgId = await discord.upsertWordOnly(wordonlyMsgId, wordOnlyPayload);
-        if (teacher) {
-          if (embedMsgId) {
-            await discord.deleteEmbed(embedMsgId);
-            embedMsgId = null;
-            discordAction = "strikethrough_and_deleted_embed";
-          } else {
-            discordAction = "strikethrough_only";
-          }
-        } else {
-          const hadEmbed = Boolean(embedMsgId);
-          embedMsgId = await discord.upsertEmbed(embedMsgId, embedPayload);
-          discordAction = hadEmbed ? "edited_sentence" : "posted";
-        }
-      }
-
-      store.saveInteraction({
-        interaction_id: interactionId,
-        presses,
-        pusher,
-        wordonly_msg_id: wordonlyMsgId,
-        embed_msg_id: embedMsgId,
-        last_render_hash: renderHash,
-        created_at: existing?.created_at,
-      });
+      const { teacher, discordAction, wordonlyMsgId, embedMsgId } =
+        await syncInteractionToDiscord(existing, interactionId, presses, pusher);
       if (eventId) store.markEventProcessed(eventId);
 
       const awtrixText = buildAwtrixText(presses, catalog);
@@ -561,13 +622,260 @@ export function createProcessor({ store, discord, catalog }) {
     });
   }
 
-  return { handleEvent };
+  async function handleDiscordReaction({ action, messageId, emojiName, userId, displayName, isBot }) {
+    if (isBot) return { ok: true, ignored: true, reason: "bot_reaction" };
+    if (!teacherEmojis.has(normalizeEmoji(emojiName))) {
+      return { ok: true, ignored: true, reason: "non_trigger_emoji" };
+    }
+    const found = store.getInteractionByMessageId(messageId);
+    if (!found) {
+      return { ok: true, ignored: true, reason: "untracked_message" };
+    }
+
+    return withLock(found.interaction_id, async () => {
+      const existing = store.getInteraction(found.interaction_id);
+      if (!existing || existing.presses.length === 0) {
+        return { ok: true, ignored: true, reason: "missing_interaction" };
+      }
+
+      let nextPusher = existing.pusher;
+      if (action === "add") {
+        nextPusher = {
+          id: userId ? `discord:${userId}` : null,
+          name: (displayName || "").trim() || null,
+          type: "teacher",
+          source: "discord_reaction",
+        };
+      } else if (action === "remove") {
+        // Only undo if attributed via Discord reaction (don't override explicit FluentPet app tag).
+        if (existing.pusher?.source !== "discord_reaction") {
+          return { ok: true, ignored: true, reason: "not_reaction_attributed" };
+        }
+        if (existing.pusher?.id && userId && existing.pusher.id !== `discord:${userId}`) {
+          return { ok: true, ignored: true, reason: "different_reactor" };
+        }
+        nextPusher = null;
+      } else {
+        return { ok: true, ignored: true, reason: "unknown_reaction_action" };
+      }
+
+      const { teacher, discordAction, wordonlyMsgId, embedMsgId } =
+        await syncInteractionToDiscord(existing, existing.interaction_id, existing.presses, nextPusher);
+
+      log("INFO", "Processed Discord reaction", {
+        reaction_action: action,
+        emoji: emojiName,
+        actor: displayName || userId || "unknown",
+        interaction_id: existing.interaction_id,
+        action: discordAction,
+      });
+
+      return {
+        ok: true,
+        interaction_id: existing.interaction_id,
+        action: discordAction,
+        is_teacher: teacher,
+        wordonly_msg_id: wordonlyMsgId,
+        embed_msg_id: embedMsgId,
+      };
+    });
+  }
+
+  return { handleEvent, handleDiscordReaction };
 }
 
-export function createServer({ store, discord, catalog }) {
-  const processor = createProcessor({ store, discord, catalog });
+export function startDiscordGateway({ botToken, processor, WebSocketImpl = WebSocket }) {
+  let ws = null;
+  let stopped = false;
+  let seq = null;
+  let sessionId = null;
+  let resumeUrl = null;
+  let selfBotId = null;
+  let heartbeatTimer = null;
+  let reconnectTimer = null;
+  let heartbeatAcked = true;
+  let backoffMs = 2000;
 
-  return http.createServer(async (req, res) => {
+  function clearHeartbeat() {
+    if (heartbeatTimer) {
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
+  }
+
+  function sendJson(obj) {
+    if (ws && ws.readyState === WebSocketImpl.OPEN) {
+      ws.send(JSON.stringify(obj));
+    }
+  }
+
+  function scheduleReconnect(resetSession = false) {
+    if (stopped) return;
+    clearHeartbeat();
+    if (resetSession) {
+      sessionId = null;
+      seq = null;
+      resumeUrl = null;
+    }
+    if (reconnectTimer) return;
+    const wait = backoffMs;
+    backoffMs = Math.min(backoffMs * 2, 60000);
+    log("INFO", "Scheduling Discord Gateway reconnect", { wait_ms: wait, resume: Boolean(sessionId) });
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      connect();
+    }, wait);
+  }
+
+  function connect() {
+    if (stopped) return;
+    const url = resumeUrl ? `${resumeUrl}?v=10&encoding=json` : DISCORD_GATEWAY_URL;
+    ws = new WebSocketImpl(url);
+
+    ws.addEventListener("open", () => {
+      backoffMs = 2000;
+    });
+
+    ws.addEventListener("message", async (ev) => {
+      let msg;
+      try {
+        msg = JSON.parse(typeof ev.data === "string" ? ev.data : Buffer.from(ev.data).toString("utf8"));
+      } catch {
+        return;
+      }
+      if (typeof msg.s === "number") seq = msg.s;
+
+      switch (msg.op) {
+        case 10: {
+          // HELLO
+          const interval = Number(msg.d?.heartbeat_interval) || 41250;
+          clearHeartbeat();
+          heartbeatAcked = true;
+          heartbeatTimer = setInterval(() => {
+            if (!heartbeatAcked) {
+              log("WARN", "Discord Gateway heartbeat zombie, reconnecting");
+              try {
+                ws.close(4000, "heartbeat timeout");
+              } catch {
+                // ignore
+              }
+              return;
+            }
+            heartbeatAcked = false;
+            sendJson({ op: 1, d: seq });
+          }, interval);
+          heartbeatTimer.unref?.();
+
+          if (sessionId && seq !== null) {
+            sendJson({ op: 6, d: { token: botToken, session_id: sessionId, seq } });
+          } else {
+            sendJson({
+              op: 2,
+              d: {
+                token: botToken,
+                intents: INTENT_GUILD_MESSAGE_REACTIONS,
+                properties: { os: "linux", browser: "zefir-discord-bridge", device: "zefir-discord-bridge" },
+              },
+            });
+          }
+          break;
+        }
+        case 11: // HEARTBEAT_ACK
+          heartbeatAcked = true;
+          break;
+        case 1: // HEARTBEAT request
+          sendJson({ op: 1, d: seq });
+          break;
+        case 7: // RECONNECT
+          try {
+            ws.close(4001, "reconnect requested");
+          } catch {
+            // ignore
+          }
+          break;
+        case 9: // INVALID_SESSION
+          scheduleReconnect(!msg.d);
+          try {
+            ws.close(4002, "invalid session");
+          } catch {
+            // ignore
+          }
+          break;
+        case 0: {
+          // DISPATCH
+          if (msg.t === "READY") {
+            sessionId = msg.d?.session_id || null;
+            resumeUrl = msg.d?.resume_gateway_url || null;
+            selfBotId = msg.d?.user?.id || null;
+            log("INFO", "Discord Gateway connected for reactions", {
+              bot: msg.d?.user?.username || "unknown",
+            });
+          } else if (msg.t === "MESSAGE_REACTION_ADD" || msg.t === "MESSAGE_REACTION_REMOVE") {
+            const d = msg.d || {};
+            const user = d.member?.user || {};
+            const displayName = d.member?.nick || user.global_name || user.username || "";
+            const isBot = Boolean(user.bot || (selfBotId && d.user_id === selfBotId));
+            try {
+              await processor.handleDiscordReaction({
+                action: msg.t === "MESSAGE_REACTION_ADD" ? "add" : "remove",
+                messageId: d.message_id,
+                emojiName: d.emoji?.name,
+                userId: d.user_id,
+                displayName,
+                isBot,
+              });
+            } catch (err) {
+              log("ERROR", "Reaction handler failed", { error: err?.message || String(err) });
+            }
+          }
+          break;
+        }
+        default:
+          break;
+      }
+    });
+
+    ws.addEventListener("close", (ev) => {
+      clearHeartbeat();
+      // Non-resumable Discord close codes (4004 auth failed, 4013/4014 invalid intent)
+      if ([4004, 4010, 4011, 4012, 4013, 4014].includes(ev.code)) {
+        log("ERROR", "Discord Gateway fatal close code; stopping reaction listener", { code: ev.code });
+        stopped = true;
+        return;
+      }
+      scheduleReconnect(ev.code === 4007 || ev.code === 4009);
+    });
+
+    ws.addEventListener("error", (err) => {
+      log("WARN", "Discord Gateway socket error", { error: err?.message || "socket_error" });
+    });
+  }
+
+  connect();
+
+  return {
+    stop() {
+      stopped = true;
+      clearHeartbeat();
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+      if (ws) {
+        try {
+          ws.close(1000, "shutdown");
+        } catch {
+          // ignore
+        }
+      }
+    },
+  };
+}
+
+export function createServer({ store, discord, catalog, teacherEmojis }) {
+  const processor = createProcessor({ store, discord, catalog, teacherEmojis });
+
+  const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url || "/", "http://localhost");
       if (req.method === "GET" && url.pathname === "/healthz") {
@@ -610,6 +918,8 @@ export function createServer({ store, discord, catalog }) {
       res.end(JSON.stringify({ ok: false, error: "internal_error" }));
     }
   });
+
+  return { server, processor };
 }
 
 function isMainModule() {
@@ -627,6 +937,8 @@ if (isMainModule()) {
   const catalogPath = process.env.BUTTONS_PATH || "/app/buttons.json";
   const embedWebhookUrl = (process.env.ZEFIR_WORDS_DISCORD_WEBHOOK_URL || "").trim();
   const wordOnlyWebhookUrl = (process.env.ZEFIR_WORDS_WORDONLY_DISCORD_WEBHOOK_URL || "").trim();
+  const botToken = (process.env.ZEFIR_DISCORD_BOT_TOKEN || "").trim();
+  const teacherEmojis = parseTeacherEmojis(process.env.TEACHER_REACTION_EMOJIS);
 
   if (!embedWebhookUrl || !wordOnlyWebhookUrl) {
     log("ERROR", "Missing required Discord webhook env vars");
@@ -636,9 +948,15 @@ if (isMainModule()) {
   const catalog = JSON.parse(fs.readFileSync(catalogPath, "utf8"));
   const store = openStore(dbPath);
   const discord = createDiscordClient({ embedWebhookUrl, wordOnlyWebhookUrl });
-  const server = createServer({ store, discord, catalog });
+  const { server, processor } = createServer({ store, discord, catalog, teacherEmojis });
 
-  // Periodically prune old dedupe event IDs (>7d).
+  let gateway = null;
+  if (botToken) {
+    gateway = startDiscordGateway({ botToken, processor });
+  } else {
+    log("INFO", "ZEFIR_DISCORD_BOT_TOKEN not set; Discord reaction listener disabled");
+  }
+
   const pruneTimer = setInterval(() => {
     try {
       store.pruneOldEvents();
@@ -652,12 +970,14 @@ if (isMainModule()) {
     log("INFO", `zefir-discord-bridge listening on :${port}`, {
       buttons: Object.keys(catalog).length,
       dbPath,
+      reactionsEnabled: Boolean(botToken),
     });
   });
 
   for (const sig of ["SIGTERM", "SIGINT"]) {
     process.on(sig, () => {
       log("INFO", `Received ${sig}, shutting down cleanly`);
+      gateway?.stop();
       server.close(() => {
         store.close();
         process.exit(0);
