@@ -14,11 +14,13 @@ spec:
   hostnames:
     - "hooks.zefirsroyal.cloud"
   rules:
-    # FluentPet Connect webhooks: verify X-FluentPet-Signature (HMAC-SHA256) in gVisor DMZ guard first
+    # FluentPet Connect webhooks: verify X-FluentPet-Signature (HMAC-SHA256) in gVisor DMZ guard first.
+    # Uses RegularExpression because Gateway API PathPrefix is segment-delimited (would not match /api/webhook/fluentpet-<id>).
+    # Both rules restrict characters to [A-Za-z0-9_-]+ so percent-encoding (%66) cannot bypass the guard.
     - matches:
         - path:
-            type: PathPrefix
-            value: /api/webhook/fluentpet-
+            type: RegularExpression
+            value: "^/api/webhook/fluentpet-[A-Za-z0-9_-]+$"
       filters:
         - type: ResponseHeaderModifier
           responseHeaderModifier:
@@ -35,8 +37,8 @@ spec:
     # Other Home Assistant webhooks (e.g., Companion App)
     - matches:
         - path:
-            type: PathPrefix
-            value: /api/webhook/
+            type: RegularExpression
+            value: "^/api/webhook/[A-Za-z0-9_-]+$"
       filters:
         - type: ResponseHeaderModifier
           responseHeaderModifier:

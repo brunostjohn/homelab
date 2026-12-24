@@ -23,6 +23,7 @@ data:
     TOLERANCE = int(os.environ.get("SIGNATURE_TOLERANCE_SECONDS", "300"))
     MAX_BODY = 65536
     TS_RE = re.compile(r"^[0-9]+$", re.ASCII)
+    PATH_RE = re.compile(r"^/api/webhook/fluentpet-[A-Za-z0-9_-]+$", re.ASCII)
 
     def log(msg):
         print(f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} {msg}", flush=True)
@@ -52,7 +53,7 @@ data:
             self.end_headers()
 
         def do_POST(self):
-            if not self.path.startswith("/api/webhook/fluentpet-"):
+            if not PATH_RE.fullmatch(self.path):
                 self.send_response(404)
                 self.send_header("Content-Length", "0")
                 self.end_headers()
