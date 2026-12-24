@@ -93,6 +93,8 @@ kind: Service
 metadata:
   name: papermc
   namespace: game-servers
+  labels:
+    app.kubernetes.io/name: papermc
 spec:
   selector:
     app.kubernetes.io/name: papermc
@@ -106,6 +108,21 @@ spec:
     - name: map
       port: 8100
       targetPort: map
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: papermc
+  namespace: game-servers
+  labels:
+    release: monitoring
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: papermc
+  endpoints:
+    - port: metrics
+      interval: 15s
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy

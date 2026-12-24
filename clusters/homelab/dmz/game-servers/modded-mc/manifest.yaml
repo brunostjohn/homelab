@@ -219,6 +219,8 @@ kind: Service
 metadata:
   name: modded-mc
   namespace: game-servers
+  labels:
+    app.kubernetes.io/name: modded-mc
 spec:
   selector:
     app.kubernetes.io/name: modded-mc
@@ -235,6 +237,21 @@ spec:
     - name: metrics
       port: 9100
       targetPort: metrics
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: modded-mc
+  namespace: game-servers
+  labels:
+    release: monitoring
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: modded-mc
+  endpoints:
+    - port: metrics
+      interval: 15s
 ---
 apiVersion: v1
 kind: Service

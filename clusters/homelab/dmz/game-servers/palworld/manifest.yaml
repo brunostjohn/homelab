@@ -196,6 +196,8 @@ kind: Service
 metadata:
   name: palworld-internal
   namespace: game-servers
+  labels:
+    app.kubernetes.io/name: palworld
 spec:
   selector:
     app.kubernetes.io/name: palworld
@@ -209,6 +211,21 @@ spec:
     - name: metrics
       port: 9877
       targetPort: metrics
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: palworld
+  namespace: game-servers
+  labels:
+    release: monitoring
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: palworld
+  endpoints:
+    - port: metrics
+      interval: 15s
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy

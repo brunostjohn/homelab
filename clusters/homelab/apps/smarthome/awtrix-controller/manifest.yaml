@@ -1,0 +1,167 @@
+# AWTRIX 3 Homelab Controller (Zero-dependency Node.js 24, 100% stateless)
+# - 09:10 ON -> smooth sun.sun elevation dimming -> eye-safe deep ember evening -> 22:00 OFF
+# - #19 Cinema / Samsung S90CA OLED auto-stealth dimming (BRI 2)
+# - #16 Native AWTRIX 3 live Dublin weather overlay (rain/storm/snow/frost/clear)
+# - #17 4-Node Talos Cluster real-time pixel VU equalizer (t1-t4) via AWTRIX draw API
+# - Custom apps: Weather+Dyson, Bambu X1C, Multi-Room Now Playing, MC/Palworld players,
+#   #7 AI/Bazel Build Farm Pulse, #22 Live Fiber WAN Speedometer, Zefir Live Speech
+# - Auto-synthesizes and uploads 13 bespoke 8x8 animated GIF89a icons to AWTRIX flash on boot
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: awtrix-controller
+  namespace: smarthome
+  labels:
+    app.kubernetes.io/name: awtrix-controller
+  annotations:
+    reloader.stakater.com/auto: "true"
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: awtrix-controller
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: awtrix-controller
+    spec:
+      hostUsers: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: controller
+          image: docker.io/library/node:24-alpine
+          command: ["node", "/app/server.mjs"]
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: PORT
+              value: "8080"
+            - name: TZ
+              value: Europe/Dublin
+            - name: HOMEASSISTANT_URL
+              value: http://homeassistant.smarthome.svc.cluster.local:8123
+            - name: HOMEASSISTANT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: hassio-secrets
+                  key: HASSIO_TOKEN
+            - name: PROMETHEUS_URL
+              value: http://monitoring-kube-prometheus-prometheus.monitoring.svc.cluster.local:9090
+            - name: AWTRIX_DEVICES
+              value: "awtrix_ae845c=10.4.204.94,awtrix_676570=10.4.91.251"
+            - name: WAN_THRESHOLD_MBPS
+              value: "35"
+            - name: POLL_HA_MS
+              value: "5000"
+            - name: POLL_PROM_MS
+              value: "10000"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 48Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 20
+          volumeMounts:
+            - name: code
+              mountPath: /app
+              readOnly: true
+      volumes:
+        - name: code
+          configMap:
+            name: awtrix-controller-code
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: awtrix-controller
+  namespace: smarthome
+spec:
+  selector:
+    app.kubernetes.io/name: awtrix-controller
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: awtrix-controller-zero-trust
+  namespace: smarthome
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: awtrix-controller
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: smarthome
+            app.kubernetes.io/name: homeassistant
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: smarthome
+            app.kubernetes.io/name: zefir-discord-bridge
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: smarthome
+            app.kubernetes.io/name: homeassistant
+      toPorts:
+        - ports:
+            - port: "8123"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: monitoring
+      toPorts:
+        - ports:
+            - port: "9090"
+              protocol: TCP
+    - toCIDR:
+        - 10.4.0.0/16
+      toPorts:
+        - ports:
+            - port: "80"
+              protocol: TCP

@@ -84,6 +84,8 @@ spec:
               value: "🧑,🙋,🙋‍♂️,🙋‍♀️,👤,👨,👩,❌,🚫,✖️,🗣️"
             - name: ALLOWED_REACTION_USER_IDS
               value: "640892952914296842,557620143325446154"
+            - name: AWTRIX_CONTROLLER_URL
+              value: "http://awtrix-controller.smarthome.svc.cluster.local:8080/zefir"
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -163,6 +165,14 @@ spec:
             - port: "53"
               protocol: UDP
             - port: "53"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: smarthome
+            app.kubernetes.io/name: awtrix-controller
+      toPorts:
+        - ports:
+            - port: "8080"
               protocol: TCP
     - toEntities:
         - world

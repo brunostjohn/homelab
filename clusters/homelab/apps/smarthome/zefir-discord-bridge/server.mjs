@@ -424,8 +424,23 @@ export function createProcessor({
   catalog,
   teacherEmojis = parseTeacherEmojis(),
   allowedReactionUserIds = parseAllowedUserIds(),
+  awtrixControllerUrl = "",
 }) {
   const locks = new Map();
+
+  function notifyAwtrixAsync(payload) {
+    if (!awtrixControllerUrl) return;
+    fetch(awtrixControllerUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(3000),
+    }).catch((err) => {
+      log("WARN", "Failed forwarding Zefir event to awtrix-controller", {
+        error: err?.message || String(err),
+      });
+    });
+  }
 
   async function withLock(key, fn) {
     const prev = locks.get(key) || Promise.resolve();
@@ -613,6 +628,11 @@ export function createProcessor({
       if (eventId) store.markEventProcessed(eventId);
 
       const awtrixText = buildAwtrixText(presses, catalog);
+      notifyAwtrixAsync({
+        interaction_id: interactionId,
+        awtrix_text: awtrixText,
+        is_teacher: teacher,
+      });
       log("INFO", "Processed FluentPet event", {
         type: eventType || "legacy",
         interaction_id: interactionId,
@@ -680,6 +700,12 @@ export function createProcessor({
 
       const { teacher, discordAction, wordonlyMsgId, embedMsgId } =
         await syncInteractionToDiscord(existing, existing.interaction_id, existing.presses, nextPusher);
+
+      notifyAwtrixAsync({
+        interaction_id: existing.interaction_id,
+        awtrix_text: buildAwtrixText(existing.presses, catalog),
+        is_teacher: teacher,
+      });
 
       log("INFO", "Processed Discord reaction", {
         reaction_action: action,
@@ -891,13 +917,21 @@ export function startDiscordGateway({ botToken, processor, WebSocketImpl = WebSo
   };
 }
 
-export function createServer({ store, discord, catalog, teacherEmojis, allowedReactionUserIds }) {
+export function createServer({
+  store,
+  discord,
+  catalog,
+  teacherEmojis,
+  allowedReactionUserIds,
+  awtrixControllerUrl = "",
+}) {
   const processor = createProcessor({
     store,
     discord,
     catalog,
     teacherEmojis,
     allowedReactionUserIds,
+    awtrixControllerUrl,
   });
 
   const server = http.createServer(async (req, res) => {
@@ -965,6 +999,7 @@ if (isMainModule()) {
   const botToken = (process.env.ZEFIR_DISCORD_BOT_TOKEN || "").trim();
   const teacherEmojis = parseTeacherEmojis(process.env.TEACHER_REACTION_EMOJIS);
   const allowedReactionUserIds = parseAllowedUserIds(process.env.ALLOWED_REACTION_USER_IDS);
+  const awtrixControllerUrl = (process.env.AWTRIX_CONTROLLER_URL || "").trim();
 
   if (!embedWebhookUrl || !wordOnlyWebhookUrl) {
     log("ERROR", "Missing required Discord webhook env vars");
@@ -980,6 +1015,7 @@ if (isMainModule()) {
     catalog,
     teacherEmojis,
     allowedReactionUserIds,
+    awtrixControllerUrl,
   });
 
   let gateway = null;
