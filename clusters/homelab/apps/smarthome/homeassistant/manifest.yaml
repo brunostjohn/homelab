@@ -132,6 +132,13 @@ data:
             - light.living_room_lights
 
     rest_command:
+      zefir_fluentpet_bridge:
+        url: "http://zefir-discord-bridge.smarthome.svc.cluster.local:8080/fluentpet"
+        method: POST
+        headers:
+          accept: "application/json"
+        content_type: "application/json; charset=utf-8"
+        payload: "{{ payload_json }}"
       zefir_words_wordonly:
         url: !secret zefir_words_wordonly_discord_webhook_url
         method: POST

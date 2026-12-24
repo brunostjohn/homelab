@@ -1,0 +1,80 @@
+{
+  "all done": {
+    "title": "All Done",
+    "word_only": "All Done ✌️",
+    "description": "Aight imma head out...",
+    "image_url": "https://bluemoji.io/cdn-proxy/646218c67da47160c64a84d5/671ff49b6772ce5f25cf3195_98.png"
+  },
+  "carpet": {
+    "title": "Carpet",
+    "word_only": "Carpet 🧶",
+    "description": "Summoning you to the sacred carpet...",
+    "image_url": "https://bluemoji.io/cdn-proxy/646218c67da47160c64a84d5/671ff422cf42c0c857f6997c_97.png"
+  },
+  "help": {
+    "title": "Help",
+    "word_only": "HELP!! 🆘",
+    "description": "Emergency!! (probably dropped a toy 2cm away)",
+    "image_url": "https://bluemoji.io/cdn-proxy/646218c67da47160c64a84d5/66b3e5760608f3f68cb0b04b_93.png"
+  },
+  "later": {
+    "title": "Later",
+    "word_only": "Later... 💤",
+    "description": "Not right now peasant, he is eepy...",
+    "image_url": "https://bluemoji.io/cdn-proxy/646218c67da47160c64a84d5/66b3e98d7c1109b0a823625b_62.png"
+  },
+  "now": {
+    "title": "Now",
+    "word_only": "NOW!! 🔥",
+    "description": "Zero patience. Comply immediately.",
+    "image_url": "https://bluemoji.io/cdn-proxy/646218c67da47160c64a84d5/698e463cd3fd602b0854b2f3_108.png"
+  },
+  "play": {
+    "title": "Play",
+    "word_only": "PLAY!",
+    "description": "He wishes to be silly..🤪",
+    "image_url": "https://bluemoji.io/cdn-proxy/646218c67da47160c64a84d5/671ffb924cdb9c1818e2724c_100.png"
+  },
+  "puzzle": {
+    "title": "Puzzle",
+    "word_only": "Puzzle 🧩",
+    "description": "The single braincell is working overtime...",
+    "image_url": "https://bluemoji.io/cdn-proxy/646218c67da47160c64a84d5/66b3e60bb6da0952c78d7c4c_81.png"
+  },
+  "together": {
+    "title": "Together",
+    "word_only": "Together 🫂",
+    "description": "Mandatory quality time with the car...",
+    "image_url": "https://bluemoji.io/cdn-proxy/646218c67da47160c64a84d5/66b3e985963c02fc15208028_63.png"
+  },
+  "training": {
+    "title": "Training",
+    "word_only": "Training 🫡",
+    "description": "Locked in and reporting for treat duty...",
+    "image_url": "https://bluemoji.io/cdn-proxy/646218c67da47160c64a84d5/66b3e5b47785ef9d9fc8040b_89.png"
+  },
+  "food": {
+    "title": "Food",
+    "word_only": "FOOD!",
+    "description": "He is hungy...👅",
+    "image_url": "https://bluemoji.io/cdn-proxy/646218c67da47160c64a84d5/66b3e9ab1c71c3adb2b2e71c_59.png"
+  },
+  "treat": {
+    "title": "Treat",
+    "word_only": "Treat :3",
+    "description": "He yearns for a snackie... 🥟",
+    "image_url": "https://bluemoji.io/cdn-proxy/646218c67da47160c64a84d5/66b3e615337065d6841614aa_78.png"
+  },
+  "pets": {
+    "title": "Pets",
+    "word_only": "Pets?..🥀",
+    "description": "Pet the damn car!",
+    "image_url": "https://bluemoji.io/cdn-proxy/646218c67da47160c64a84d5/671ff8b58b0b4715228b0c1f_99.png"
+  },
+  "outside": {
+    "title": "Outside",
+    "word_only": "Outside",
+    "description": "Outside! 🌁",
+    "image_url": "https://bluemoji.io/cdn-proxy/646218c67da47160c64a84d5/66b3e58387f7cb984dde9eb7_92.png"
+  }
+}

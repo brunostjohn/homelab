@@ -1,0 +1,160 @@
+# Zefir FluentPet -> Discord Bridge (Node.js 24, built-in node:sqlite on piraeus-ha, zero external deps)
+# Tracks FluentPet interaction_id -> Discord message IDs to:
+#  1) Live-edit multi-button sentences in place (word-only + multi-image sentence embed)
+#  2) Strikethrough word-only + delete rich embed when attributed to a human (teacher) in FluentPet
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: zefir-discord-bridge-data
+  namespace: smarthome
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: piraeus-ha
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: zefir-discord-bridge
+  namespace: smarthome
+  labels:
+    app.kubernetes.io/name: zefir-discord-bridge
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: zefir-discord-bridge
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: zefir-discord-bridge
+    spec:
+      hostUsers: false
+      automountServiceAccountToken: false
+      nodeSelector:
+        homelab.zefirsroyal.cloud/storage-piraeus: "true"
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: bridge
+          image: docker.io/library/node:24-alpine
+          command: ["node", "/app/server.mjs"]
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: PORT
+              value: "8080"
+            - name: DB_PATH
+              value: /data/interactions.sqlite
+            - name: BUTTONS_PATH
+              value: /app/buttons.json
+            - name: ZEFIR_WORDS_DISCORD_WEBHOOK_URL
+              valueFrom:
+                secretKeyRef:
+                  name: hassio-secrets
+                  key: ZEFIR_WORDS_DISCORD_WEBHOOK_URL
+            - name: ZEFIR_WORDS_WORDONLY_DISCORD_WEBHOOK_URL
+              valueFrom:
+                secretKeyRef:
+                  name: hassio-secrets
+                  key: ZEFIR_WORDS_WORDONLY_DISCORD_WEBHOOK_URL
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 48Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 20
+          volumeMounts:
+            - name: code
+              mountPath: /app
+              readOnly: true
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: code
+          configMap:
+            name: zefir-discord-bridge-code
+        - name: data
+          persistentVolumeClaim:
+            claimName: zefir-discord-bridge-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: zefir-discord-bridge
+  namespace: smarthome
+spec:
+  selector:
+    app.kubernetes.io/name: zefir-discord-bridge
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: zefir-discord-bridge-zero-trust
+  namespace: smarthome
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: zefir-discord-bridge
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: smarthome
+            app.kubernetes.io/name: homeassistant
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEntities:
+        - world
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
