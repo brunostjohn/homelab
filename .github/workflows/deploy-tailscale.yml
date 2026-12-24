@@ -121,18 +121,14 @@ jobs:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
           tags: tag:k8s
-          args: --accept-routes --accept-dns=true
+          args: --accept-routes --accept-dns=false
 
       - name: Verify Tailnet route to internal-gateway (10.0.30.10)
         run: |
           set -euo pipefail
           tailscale status --peers=false
-          # Ensure internal-gateway FQDNs resolve cleanly with full Let's Encrypt TLS verification
-          for host in argocd.infra.zefirsroyal.cloud komodo.infra.zefirsroyal.cloud; do
-            if ! getent hosts "$host" >/dev/null 2>&1; then
-              echo "10.0.30.10 $host" | sudo tee -a /etc/hosts >/dev/null
-            fi
-          done
+          # Map internal-gateway FQDNs directly to 10.0.30.10 (full Let's Encrypt TLS SNI validation, no Split DNS wait)
+          printf '10.0.30.10 argocd.infra.zefirsroyal.cloud komodo.infra.zefirsroyal.cloud\n' | sudo tee -a /etc/hosts >/dev/null
           curl -fsS --max-time 10 https://argocd.infra.zefirsroyal.cloud/healthz >/dev/null
           echo "Tailnet -> internal-gateway (10.0.30.10) TLS OK!"
 

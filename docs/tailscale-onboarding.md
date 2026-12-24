@@ -94,6 +94,21 @@ Before onboarding devices, verify these four settings in the **[Tailscale Admin 
         "10.0.10.51:53",
         "10.0.10.52:53"
       ]
+    },
+    // 3. GitHub Actions Tailscale CD runner (ephemeral tag:k8s): ONLY internal-gateway HTTPS (Argo CD/Komodo) + SSH to Ansible fleet
+    {
+      "action": "accept",
+      "src": ["tag:k8s"],
+      "dst": [
+        "10.0.30.10:443",
+        "10.0.0.11:22",
+        "10.0.0.12:22",
+        "10.0.0.13:22",
+        "10.0.10.51:22",
+        "10.0.10.52:22",
+        "10.0.15.20:22",
+        "10.0.194.215:22"
+      ]
     }
   ],
   "ssh": [
