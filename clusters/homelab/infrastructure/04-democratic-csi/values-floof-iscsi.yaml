@@ -48,13 +48,18 @@ controller:
     securityContext:
       allowPrivilegeEscalation: false
 node:
+  hostPID: true
   driver:
     image:
       registry: ghcr.io/democratic-csi/democratic-csi
       tag: v1.9.5
-    iscsiDirHostPath: /etc/iscsi
-    iscsiDirHostPathType: Directory
+    iscsiDirHostPath: /var/etc/iscsi
+    iscsiDirHostPathType: DirectoryOrCreate
     extraEnv:
+      - name: ISCSIADM_HOST_STRATEGY
+        value: nsenter
+      - name: ISCSIADM_HOST_PATH
+        value: /usr/local/sbin/iscsiadm
       - name: NODE_IP
         valueFrom:
           fieldRef:
