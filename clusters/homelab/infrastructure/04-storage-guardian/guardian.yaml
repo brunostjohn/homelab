@@ -50,11 +50,13 @@ data:
       "nases": {
         "jabberwock": {
           "host": "10.0.3.1",
-          "port": 2049
+          "port": 2049,
+          "iscsi_port": 3260
         },
         "floof": {
           "host": "10.0.3.5",
-          "port": 2049
+          "port": 2049,
+          "iscsi_port": 3260
         }
       },
       "workloads": [
@@ -151,6 +153,13 @@ data:
                     sock.close()
                 except Exception:
                     pass
+
+    def probe_tcp(host, port, timeout=3.0):
+        try:
+            with socket.create_connection((host, port), timeout=timeout):
+                return True
+        except Exception:
+            return False
 
     def k8s_req(method, path, body=None, content_type="application/json"):
         with open(TOKEN_PATH, "r", encoding="utf-8") as f:
@@ -258,6 +267,8 @@ data:
         while True:
             for nas, ncfg in CFG["nases"].items():
                 ok, dur = probe_nfs_v4_null(ncfg["host"], int(ncfg["port"]))
+                if ok and ncfg.get("iscsi_port"):
+                    ok = probe_tcp(ncfg["host"], int(ncfg["iscsi_port"]))
                 with LOCK:
                     st = STATE[nas]
                     st["duration"] = dur

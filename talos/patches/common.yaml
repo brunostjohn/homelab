@@ -12,6 +12,8 @@ machine:
       - SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", SYMLINK+="zigbee", MODE="0660", GROUP="20"
       - SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", SYMLINK+="zigbee", MODE="0660", GROUP="20"
       - SUBSYSTEM=="tty", ATTRS{idVendor}=="0451", SYMLINK+="zigbee", MODE="0660", GROUP="20"
+      # Tuned TrueNAS iSCSI LUN block queue: bypass host mq-deadline, 4MiB readahead, 512 nr_requests, QD=128
+      - ACTION=="add|change", SUBSYSTEM=="block", KERNEL=="sd*", ATTRS{vendor}=="TrueNAS*", ATTR{queue/scheduler}="none", ATTR{queue/nr_requests}="512", ATTR{queue/read_ahead_kb}="4096", ATTR{device/queue_depth}="128"
   sysctls:
     user.max_user_namespaces: "15000"
     kernel.kptr_restrict: "2"

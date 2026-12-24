@@ -1,0 +1,63 @@
+# Tuned TrueNAS s3 (floofpool, 10.0.3.5) iSCSI Block CSI:
+# - HTTPS :443 API (synced via Infisical secret floof-iscsi-driver-config)
+# - 64K ZFS zvol + 4Kn extent (4096B) + inherited compression=lz4 & logbias=throughput
+# - Tuned open-iscsi session: 1MiB MaxRecv/MaxXmit/FirstBurst/MaxBurst, queue_depth=128, cmds_max=1024
+# - ext4 with discard (TRIM/UNMAP straight to thin ZFS zvol) + fast 15s replacement_timeout for Storage Guardian
+csiDriver:
+  name: "org.democratic-csi.floof-iscsi"
+
+storageClasses:
+  - name: floof-iscsi
+    defaultClass: false
+    reclaimPolicy: Retain
+    volumeBindingMode: Immediate
+    allowVolumeExpansion: true
+    parameters:
+      fsType: ext4
+      detachedVolumesFromSnapshots: "false"
+    mountOptions:
+      - noatime
+      - nodiratime
+      - discard
+    secrets:
+      node-stage-secret:
+        node-db.node.session.cmds_max: "1024"
+        node-db.node.session.queue_depth: "128"
+        node-db.node.conn[0].iscsi.MaxRecvDataSegmentLength: "1048576"
+        node-db.node.conn[0].iscsi.MaxXmitDataSegmentLength: "1048576"
+        node-db.node.session.iscsi.FirstBurstLength: "1048576"
+        node-db.node.session.iscsi.MaxBurstLength: "1048576"
+        node-db.node.session.iscsi.InitialR2T: "No"
+        node-db.node.session.iscsi.ImmediateData: "Yes"
+        node-db.node.session.timeo.replacement_timeout: "15"
+
+volumeSnapshotClasses:
+  - name: floof-iscsi-snap
+    deletionPolicy: Delete
+    parameters:
+      detachedSnapshots: "false"
+
+driver:
+  existingConfigSecret: floof-iscsi-driver-config
+  config:
+    driver: freenas-api-iscsi
+
+controller:
+  driver:
+    image:
+      registry: ghcr.io/democratic-csi/democratic-csi
+      tag: v1.9.5
+    securityContext:
+      allowPrivilegeEscalation: false
+node:
+  driver:
+    image:
+      registry: ghcr.io/democratic-csi/democratic-csi
+      tag: v1.9.5
+    iscsiDirHostPath: /etc/iscsi
+    iscsiDirHostPathType: Directory
+    extraEnv:
+      - name: NODE_IP
+        valueFrom:
+          fieldRef:
+            fieldPath: status.hostIP

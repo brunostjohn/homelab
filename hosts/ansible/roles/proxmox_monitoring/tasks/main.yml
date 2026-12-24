@@ -89,3 +89,20 @@
         enabled: true
         state: started
         daemon_reload: true
+
+- name: Tune open-iscsi initiator defaults on Proxmox hosts for 10GbE
+  ansible.builtin.lineinfile:
+    path: /etc/iscsi/iscsid.conf
+    regexp: "^#?\\s*{{ item.key | regex_escape }}\\s*="
+    line: "{{ item.key }} = {{ item.value }}"
+  when: ansible_facts['os_family'] == 'Debian'
+  loop:
+    - { key: "node.session.cmds_max", value: "1024" }
+    - { key: "node.session.queue_depth", value: "128" }
+    - { key: "node.session.iscsi.InitialR2T", value: "No" }
+    - { key: "node.session.iscsi.ImmediateData", value: "Yes" }
+    - { key: "node.session.iscsi.FirstBurstLength", value: "1048576" }
+    - { key: "node.session.iscsi.MaxBurstLength", value: "16776192" }
+    - { key: "node.conn[0].iscsi.MaxRecvDataSegmentLength", value: "1048576" }
+    - { key: "node.conn[0].iscsi.MaxXmitDataSegmentLength", value: "1048576" }
+  ignore_errors: true

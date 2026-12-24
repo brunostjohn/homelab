@@ -15,3 +15,15 @@ helmCharts:
     releaseName: jabberwock-nfs
     namespace: storage
     valuesFile: values-jabberwock-nfs.yaml
+  - name: democratic-csi
+    repo: https://democratic-csi.github.io/charts/
+    version: 0.15.1
+    releaseName: floof-iscsi
+    namespace: storage
+    valuesFile: values-floof-iscsi.yaml
+  - name: democratic-csi
+    repo: https://democratic-csi.github.io/charts/
+    version: 0.15.1
+    releaseName: jabberwock-iscsi
+    namespace: storage
+    valuesFile: values-jabberwock-iscsi.yaml
