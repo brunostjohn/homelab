@@ -1,0 +1,76 @@
+name: Tailscale GitOps (ACL & DNS)
+
+on: # yamllint disable-line rule:truthy
+  pull_request:
+    branches: [main]
+    paths:
+      - tailscale/**
+      - .github/workflows/tailscale-gitops.yml
+  push:
+    branches: [main]
+    paths:
+      - tailscale/**
+      - .github/workflows/tailscale-gitops.yml
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Test only or apply policy + DNS"
+        type: choice
+        default: apply
+        options:
+          - test
+          - apply
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tailscale-gitops
+  cancel-in-progress: false
+
+jobs:
+  tailscale-gitops:
+    name: Reconcile Tailscale Policy & DNS
+    runs-on: ubuntu-latest
+    env:
+      TS_TAILNET: brunostjohn.github
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify zero personal emails in public tailscale/policy.hujson
+        run: |
+          if grep -En '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' tailscale/policy.hujson; then
+            echo "::error::Personal email detected in public tailscale/policy.hujson! Use autogroups or tags only."
+            exit 1
+          fi
+
+      - name: Test Tailscale ACL Policy (PR / test mode)
+        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'test')
+        uses: tailscale/gitops-acl-action@v2
+        with:
+          tailnet: ${{ env.TS_TAILNET }}
+          oauth-client-id: ${{ secrets.TS_GITOPS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_GITOPS_OAUTH_SECRET }}
+          policy-file: tailscale/policy.hujson
+          action: test
+
+      - name: Apply Tailscale ACL Policy (main / apply mode)
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.mode == 'apply')
+        uses: tailscale/gitops-acl-action@v2
+        with:
+          tailnet: ${{ env.TS_TAILNET }}
+          oauth-client-id: ${{ secrets.TS_GITOPS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_GITOPS_OAUTH_SECRET }}
+          policy-file: tailscale/policy.hujson
+          action: apply
+
+      - name: Check / Reconcile Tailscale DNS (tailscale/dns.json)
+        env:
+          TS_GITOPS_OAUTH_CLIENT_ID: ${{ secrets.TS_GITOPS_OAUTH_CLIENT_ID }}
+          TS_GITOPS_OAUTH_SECRET: ${{ secrets.TS_GITOPS_OAUTH_SECRET }}
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ] || [ "${{ inputs.mode }}" = "test" ]; then
+            python3 tailscale/sync-dns.py --tailnet "$TS_TAILNET" --config tailscale/dns.json
+          else
+            python3 tailscale/sync-dns.py --tailnet "$TS_TAILNET" --config tailscale/dns.json --apply
+          fi

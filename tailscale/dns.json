@@ -1,0 +1,12 @@
+{
+  "magicDNS": true,
+  "nameservers": [],
+  "searchPaths": [],
+  "splitDNS": {
+    "zefirsroyal.cloud": [
+      "10.0.10.50",
+      "10.0.10.51",
+      "10.0.10.52"
+    ]
+  }
+}

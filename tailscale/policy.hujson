@@ -1,0 +1,127 @@
+// Declarative Tailscale Tailnet Policy for brunostjohn.github
+// Managed via GitOps (.github/workflows/tailscale-gitops.yml + tailscale/gitops-acl-action@v2).
+// PUBLIC REPO INVARIANT: Never put personal emails here — use autogroups & tags only.
+{
+	"tagOwners": {
+		"tag:liferaft-router": ["autogroup:admin"],
+		"tag:k8s-operator":    ["autogroup:admin"],
+		"tag:k8s":             ["tag:k8s-operator"],
+		"tag:family":          ["autogroup:admin"],
+	},
+	"autoApprovers": {
+		"routes": {
+			"10.0.0.0/16":  ["tag:liferaft-router"],
+			"10.10.0.0/16": ["tag:liferaft-router"],
+			"10.50.0.0/24": ["tag:liferaft-router"],
+		},
+		"exitNode": ["tag:liferaft-router"],
+	},
+	"grants": [
+		// 1. Admins: full access to tailnet, homelab subnets, K8s proxies, and Exit Node
+		{
+			"src": ["autogroup:admin"],
+			"dst": ["*"],
+			"ip":  ["*"],
+		},
+		{
+			"src": ["autogroup:admin"],
+			"dst": ["autogroup:internet"],
+			"ip":  ["*"],
+			"via": ["tag:liferaft-router"],
+		},
+
+		// 2. Family / non-admin members: ONLY Envoy internal/public gateways, Blocky DNS, MC, and own devices
+		{
+			"src": ["autogroup:member"],
+			"dst": ["autogroup:self"],
+			"ip":  ["*"],
+		},
+		{
+			"src": ["autogroup:member", "tag:family"],
+			"dst": ["10.0.30.10/32", "10.50.0.10/32"],
+			"ip":  ["tcp:80", "tcp:443"],
+			"via": ["tag:liferaft-router"],
+		},
+		{
+			"src": ["autogroup:member", "tag:family"],
+			"dst": ["10.0.10.50/32", "10.0.10.51/32", "10.0.10.52/32"],
+			"ip":  ["udp:53", "tcp:53"],
+			"via": ["tag:liferaft-router"],
+		},
+		{
+			"src": ["autogroup:member", "tag:family"],
+			"dst": ["10.50.0.20/32"],
+			"ip":  ["tcp:25565"],
+			"via": ["tag:liferaft-router"],
+		},
+
+		// 3. GitHub Actions ephemeral Tailscale CD runner (tag:k8s):
+		//    Least-privilege: ONLY internal-gateway HTTPS (Argo CD / Komodo) + SSH to the 7 Ansible-managed Linux hosts
+		{
+			"src": ["tag:k8s"],
+			"dst": ["10.0.30.10/32"],
+			"ip":  ["tcp:443"],
+			"via": ["tag:liferaft-router"],
+		},
+		{
+			"src": ["tag:k8s"],
+			"dst": [
+				"10.0.0.11/32",    // s1 Proxmox
+				"10.0.0.12/32",    // s2 Proxmox
+				"10.0.0.13/32",    // s3 Proxmox
+				"10.0.10.51/32",   // pi-1 Liferaft
+				"10.0.10.52/32",   // pi-2 Liferaft
+				"10.0.15.20/32",   // forge Devbox
+				"10.0.194.215/32", // claw Sandbox VM
+			],
+			"ip":  ["tcp:22"],
+			"via": ["tag:liferaft-router"],
+		},
+	],
+	"ssh": [
+		// Enable Tailscale SSH for admin devices accessing own Linux hosts (e.g. forge)
+		{
+			"action": "accept",
+			"src":    ["autogroup:admin"],
+			"dst":    ["autogroup:self"],
+			"users":  ["autogroup:nonroot", "bruno"],
+		},
+	],
+	"tests": [
+		// Verify GitHub Actions CD runner (tag:k8s) least-privilege boundaries
+		{
+			"src": "tag:k8s",
+			"accept": [
+				"10.0.30.10:443",
+				"10.0.0.11:22",
+				"10.0.10.51:22",
+				"10.0.15.20:22",
+				"10.0.194.215:22",
+			],
+			"deny": [
+				"10.0.0.1:443",
+				"10.0.0.11:8006",
+				"10.0.3.1:443",
+				"10.0.3.5:443",
+				"10.0.20.10:6443",
+				"10.0.20.11:50000",
+			],
+		},
+		// Verify family devices stay isolated to Envoy apps, Blocky DNS, and Minecraft
+		{
+			"src": "tag:family",
+			"accept": [
+				"10.0.30.10:443",
+				"10.0.10.50:53",
+				"10.50.0.20:25565",
+			],
+			"deny": [
+				"10.0.0.1:443",
+				"10.0.0.11:22",
+				"10.0.0.11:8006",
+				"10.0.3.1:443",
+				"10.0.20.10:6443",
+			],
+		},
+	],
+}

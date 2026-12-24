@@ -52,7 +52,14 @@ Before onboarding devices, verify these four settings in the **[Tailscale Admin 
    - **Your own devices** (logged in as `brunostjohn@`): Full access to `10.0.0.0/16` (infra, SSH, Proxmox, TrueNAS, Talos, and all apps).
    - **Family / Friends** (invited as members or via a Tailscale group, e.g. `group:family`): Restrict them strictly to **`10.0.30.10:443`** (Envoy `internal-gateway` HTTPS apps only) + **`10.0.10.50:53`** (Blocky DNS) — they **cannot** reach Proxmox, TrueNAS, Talos, SSH, or LAN devices!
 
-### Recommended Tailscale ACL Policy (Copy into *Access Controls*)
+### Declarative GitOps Source of Truth
+
+Tailscale ACLs (`grants`, `tagOwners`, `autoApprovers`, `ssh`, and built-in security `tests`) and DNS (`magicDNS` + `zefirsroyal.cloud` Split DNS) are **managed declaratively via GitOps** (zero Terraform, zero emails in Git):
+- Policy file: [`tailscale/policy.hujson`](../tailscale/policy.hujson)
+- DNS config: [`tailscale/dns.json`](../tailscale/dns.json)
+- Workflow: [`.github/workflows/tailscale-gitops.yml`](../.github/workflows/tailscale-gitops.yml) (`tailscale/gitops-acl-action@v2` + `tailscale/sync-dns.py`) — validates & runs policy assertions on every PR, and applies on push to `main`.
+
+### Reference Tailscale Policy Overview
 
 ```jsonc
 {
