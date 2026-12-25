@@ -1,0 +1,9 @@
+---
+- name: Reload systemd and run dell-fan-control
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    daemon_reload: true
+    state: restarted
+  loop:
+    - dell-fan-control.service
+    - dell-fan-control.timer

@@ -1,0 +1,67 @@
+---
+- name: Ensure ipmitool is installed on Dell Proxmox hosts
+  ansible.builtin.apt:
+    name: ipmitool
+    state: present
+    update_cache: false
+
+- name: Ensure kernel IPMI modules load automatically on boot
+  ansible.builtin.copy:
+    dest: /etc/modules-load.d/ipmi.conf
+    mode: "0644"
+    content: |
+      # Managed by Ansible (roles/dell_fan_control)
+      ipmi_si
+      ipmi_devintf
+
+- name: Deploy dell-fan-control.sh with thermal failsafe and Prometheus metrics
+  ansible.builtin.template:
+    src: dell-fan-control.sh.j2
+    dest: /usr/local/sbin/dell-fan-control.sh
+    mode: "0755"
+  notify: Reload systemd and run dell-fan-control
+
+- name: Deploy dell-fan-control systemd startup service and watchdog timer
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ item.name }}"
+    mode: "0644"
+    content: "{{ item.content }}"
+  loop:
+    - name: dell-fan-control.service
+      content: |
+        [Unit]
+        Description=Dell PowerEdge Quiet IPMI Fan Control (with thermal failsafe)
+        After=systemd-modules-load.service local-fs.target
+
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/local/sbin/dell-fan-control.sh
+
+        [Install]
+        WantedBy=multi-user.target
+    - name: dell-fan-control.timer
+      content: |
+        [Unit]
+        Description=Periodic Dell IPMI fan quiet enforcement and thermal failsafe watchdog
+
+        [Timer]
+        OnBootSec=15s
+        OnUnitActiveSec={{ dell_fan_timer_interval }}
+        AccuracySec=5s
+
+        [Install]
+        WantedBy=timers.target
+  notify: Reload systemd and run dell-fan-control
+
+- name: Enable dell-fan-control startup service
+  ansible.builtin.systemd:
+    name: dell-fan-control.service
+    enabled: true
+    daemon_reload: true
+
+- name: Enable and start dell-fan-control watchdog timer
+  ansible.builtin.systemd:
+    name: dell-fan-control.timer
+    enabled: true
+    state: started
+    daemon_reload: true

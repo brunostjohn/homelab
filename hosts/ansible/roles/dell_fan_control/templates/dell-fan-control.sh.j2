@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# Managed by Ansible (roles/dell_fan_control) — DO NOT EDIT MANUALLY.
+# Sets Dell PowerEdge iDRAC fan speed to quiet manual PWM on startup & periodically,
+# with automatic thermal step-up and iDRAC-auto failsafe so servers never overheat.
+set -euo pipefail
+
+QUIET_HEX="{{ dell_fan_pwm_hex }}"
+WARM_HEX="{{ dell_fan_warm_pwm_hex }}"
+WARM_CPU_C="{{ dell_fan_warm_cpu_c }}"
+FAILSAFE_CPU_C="{{ dell_fan_failsafe_cpu_c }}"
+FAILSAFE_EXHAUST_C="{{ dell_fan_failsafe_exhaust_c }}"
+PROM_DIR="/var/lib/prometheus/node-exporter"
+PROM_FILE="${PROM_DIR}/dell_fan_control.prom"
+
+if [[ ! -e /dev/ipmi0 ]]; then
+  modprobe ipmi_si 2>/dev/null || true
+  modprobe ipmi_devintf 2>/dev/null || true
+fi
+
+temp_out="$(ipmitool sdr type Temperature 2>/dev/null || true)"
+fan_out="$(ipmitool sdr type Fan 2>/dev/null || true)"
+
+max_cpu_c="$(awk -F'|' '
+  $1 ~ /^[[:space:]]*Temp[[:space:]]*$/ {
+    if (match($5, /[0-9]+/)) {
+      v = substr($5, RSTART, RLENGTH) + 0
+      if (v > m) m = v
+    }
+  }
+  END { print m + 0 }
+' <<<"$temp_out")"
+
+inlet_c="$(awk -F'|' '
+  $1 ~ /^[[:space:]]*Inlet Temp[[:space:]]*$/ {
+    if (match($5, /[0-9]+/)) { print substr($5, RSTART, RLENGTH) + 0; found=1; exit }
+  }
+  END { if (!found) print -1 }
+' <<<"$temp_out")"
+
+exhaust_c="$(awk -F'|' '
+  $1 ~ /^[[:space:]]*Exhaust Temp[[:space:]]*$/ {
+    if (match($5, /[0-9]+/)) { print substr($5, RSTART, RLENGTH) + 0; found=1; exit }
+  }
+  END { if (!found) print -1 }
+' <<<"$temp_out")"
+
+rpm_avg="$(awk -F'|' '
+  $5 ~ /RPM/ {
+    if (match($5, /[0-9]+/)) {
+      sum += substr($5, RSTART, RLENGTH) + 0
+      n++
+    }
+  }
+  END { if (n > 0) printf "%.0f", sum / n; else print 0 }
+' <<<"$fan_out")"
+
+manual_mode=1
+target_pwm_pct=$((QUIET_HEX))
+
+if (( max_cpu_c == 0 || max_cpu_c >= FAILSAFE_CPU_C || (exhaust_c > 0 && exhaust_c >= FAILSAFE_EXHAUST_C) )); then
+  # Thermal failsafe (or unreadable sensor): return control to Dell iDRAC automatic cooling
+  ipmitool raw 0x30 0x30 0x01 0x01 >/dev/null
+  manual_mode=0
+  target_pwm_pct=100
+  logger -t dell-fan-control -p user.warning \
+    "FAILSAFE: returned fan control to iDRAC auto (max_cpu=${max_cpu_c}C exhaust=${exhaust_c}C)"
+elif (( max_cpu_c >= WARM_CPU_C )); then
+  ipmitool raw 0x30 0x30 0x01 0x00 >/dev/null
+  ipmitool raw 0x30 0x30 0x02 0xff "$WARM_HEX" >/dev/null
+  target_pwm_pct=$((WARM_HEX))
+  logger -t dell-fan-control -p user.notice \
+    "WARM: stepped manual fan PWM to ${WARM_HEX} (${target_pwm_pct}%) (max_cpu=${max_cpu_c}C)"
+else
+  ipmitool raw 0x30 0x30 0x01 0x00 >/dev/null
+  ipmitool raw 0x30 0x30 0x02 0xff "$QUIET_HEX" >/dev/null
+  target_pwm_pct=$((QUIET_HEX))
+fi
+
+if [[ -d "$PROM_DIR" ]]; then
+  tmp_file="${PROM_FILE}.tmp.$$"
+  {
+    echo "# HELP dell_fan_manual_mode 1 if manual quiet IPMI fan control is active, 0 if iDRAC auto failsafe"
+    echo "# TYPE dell_fan_manual_mode gauge"
+    echo "dell_fan_manual_mode ${manual_mode}"
+    echo "# HELP dell_fan_target_pwm_percent Target manual PWM percentage (100 when iDRAC auto failsafe)"
+    echo "# TYPE dell_fan_target_pwm_percent gauge"
+    echo "dell_fan_target_pwm_percent ${target_pwm_pct}"
+    echo "# HELP dell_fan_max_cpu_celsius Highest IPMI CPU temperature in Celsius"
+    echo "# TYPE dell_fan_max_cpu_celsius gauge"
+    echo "dell_fan_max_cpu_celsius ${max_cpu_c}"
+    if (( inlet_c >= 0 )); then
+      echo "# HELP dell_fan_inlet_celsius IPMI inlet temperature in Celsius"
+      echo "# TYPE dell_fan_inlet_celsius gauge"
+      echo "dell_fan_inlet_celsius ${inlet_c}"
+    fi
+    if (( exhaust_c >= 0 )); then
+      echo "# HELP dell_fan_exhaust_celsius IPMI exhaust temperature in Celsius"
+      echo "# TYPE dell_fan_exhaust_celsius gauge"
+      echo "dell_fan_exhaust_celsius ${exhaust_c}"
+    fi
+    echo "# HELP dell_fan_rpm_avg Average chassis fan RPM across all IPMI fan sensors"
+    echo "# TYPE dell_fan_rpm_avg gauge"
+    echo "dell_fan_rpm_avg ${rpm_avg}"
+  } >"$tmp_file"
+  mv -f "$tmp_file" "$PROM_FILE"
+fi

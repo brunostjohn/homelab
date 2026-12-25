@@ -1,0 +1,8 @@
+---
+# Dell PowerEdge iDRAC7/8 manual quiet fan defaults (override per-host in inventory.yml)
+dell_fan_pwm_hex: "0x0a"          # 10% PWM (quiet baseline)
+dell_fan_warm_pwm_hex: "0x14"     # 20% PWM (gentle step-up under heavy load)
+dell_fan_warm_cpu_c: 78           # Step up to warm PWM when max CPU >= 78°C
+dell_fan_failsafe_cpu_c: 85       # Hand back to iDRAC auto when max CPU >= 85°C
+dell_fan_failsafe_exhaust_c: 60   # Hand back to iDRAC auto when exhaust >= 60°C
+dell_fan_timer_interval: "60s"    # Periodic re-apply (survives iDRAC resets) + thermal watchdog

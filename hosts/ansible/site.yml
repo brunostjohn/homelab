@@ -16,11 +16,12 @@
         owner: "{{ ansible_user }}"
         mode: "0600"
 
-- name: Proxmox VE hypervisors (reboot status + TrueNAS ZFS & zero-noise SMART metrics)
+- name: Proxmox VE hypervisors (reboot status, TrueNAS ZFS/SMART metrics, Dell quiet fan control)
   hosts: proxmox
   become: true
   roles:
     - proxmox_monitoring
+    - dell_fan_control
 
 - name: Liferaft HA Raspberry Pis (Blocky DNS, Gatus, UPS, Komodo Periphery)
   hosts: liferaft
