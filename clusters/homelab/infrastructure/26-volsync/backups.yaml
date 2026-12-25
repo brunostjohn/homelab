@@ -1,0 +1,396 @@
+# Automated CSI Snapshot-Backed Encrypted Restic Backups (piraeus-ha-snap -> SeaweedFS S3)
+# Covers Tier-1 critical piraeus-ha PVCs across identity, smarthome, personal, and gitops.
+# Credentials live in Infisical Cloud EU (/storage/volsync: AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, RESTIC_PASSWORD).
+---
+# 1. Vaultwarden (identity/vaultwarden-data — every 6h)
+apiVersion: secrets.infisical.com/v1alpha1
+kind: InfisicalSecret
+metadata:
+  name: volsync-vaultwarden-restic
+  namespace: identity
+spec:
+  hostAPI: https://eu.infisical.com/api
+  resyncInterval: 300
+  authentication:
+    universalAuth:
+      credentialsRef:
+        secretName: infisical-core-auth
+        secretNamespace: security
+      secretsScope:
+        projectSlug: homelab-core-zff-f
+        envSlug: prod
+        secretsPath: /storage/volsync
+  managedKubeSecretReferences:
+    - secretName: volsync-vaultwarden-restic
+      secretNamespace: identity
+      creationPolicy: Owner
+      template:
+        includeAllSecrets: true
+        data:
+          RESTIC_REPOSITORY: "s3:http://s3.storage.svc.cluster.local:8333/backups-infra-configs/volsync/identity-vaultwarden"
+---
+apiVersion: volsync.backube/v1alpha1
+kind: ReplicationSource
+metadata:
+  name: vaultwarden-data
+  namespace: identity
+spec:
+  sourcePVC: vaultwarden-data
+  trigger:
+    schedule: "0 */6 * * *"
+  restic:
+    pruneIntervalDays: 7
+    repository: volsync-vaultwarden-restic
+    retain:
+      hourly: 8
+      daily: 14
+      weekly: 8
+      monthly: 6
+    copyMethod: Snapshot
+    storageClassName: piraeus-ha
+    volumeSnapshotClassName: piraeus-ha-snap
+    cacheStorageClassName: local-path
+    cacheCapacity: 1Gi
+    moverSecurityContext:
+      runAsNonRoot: true
+      runAsUser: 1000
+      runAsGroup: 1000
+      fsGroup: 1000
+      seccompProfile:
+        type: RuntimeDefault
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: volsync-mover-egress
+  namespace: identity
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/created-by: volsync
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: storage
+            app.kubernetes.io/name: seaweedfs
+            app.kubernetes.io/component: filer
+      toPorts:
+        - ports:
+            - port: "8333"
+              protocol: TCP
+---
+# 2. Home Assistant & Zefir FluentPet SQLite (smarthome — daily)
+apiVersion: secrets.infisical.com/v1alpha1
+kind: InfisicalSecret
+metadata:
+  name: volsync-homeassistant-restic
+  namespace: smarthome
+spec:
+  hostAPI: https://eu.infisical.com/api
+  resyncInterval: 300
+  authentication:
+    universalAuth:
+      credentialsRef:
+        secretName: infisical-core-auth
+        secretNamespace: security
+      secretsScope:
+        projectSlug: homelab-core-zff-f
+        envSlug: prod
+        secretsPath: /storage/volsync
+  managedKubeSecretReferences:
+    - secretName: volsync-homeassistant-restic
+      secretNamespace: smarthome
+      creationPolicy: Owner
+      template:
+        includeAllSecrets: true
+        data:
+          RESTIC_REPOSITORY: "s3:http://s3.storage.svc.cluster.local:8333/backups-infra-configs/volsync/smarthome-homeassistant"
+---
+apiVersion: volsync.backube/v1alpha1
+kind: ReplicationSource
+metadata:
+  name: homeassistant-config
+  namespace: smarthome
+spec:
+  sourcePVC: homeassistant-config
+  trigger:
+    schedule: "15 3 * * *"
+  restic:
+    pruneIntervalDays: 7
+    repository: volsync-homeassistant-restic
+    retain:
+      daily: 14
+      weekly: 6
+      monthly: 3
+    copyMethod: Snapshot
+    storageClassName: piraeus-ha
+    volumeSnapshotClassName: piraeus-ha-snap
+    cacheStorageClassName: local-path
+    cacheCapacity: 2Gi
+---
+apiVersion: secrets.infisical.com/v1alpha1
+kind: InfisicalSecret
+metadata:
+  name: volsync-zefir-restic
+  namespace: smarthome
+spec:
+  hostAPI: https://eu.infisical.com/api
+  resyncInterval: 300
+  authentication:
+    universalAuth:
+      credentialsRef:
+        secretName: infisical-core-auth
+        secretNamespace: security
+      secretsScope:
+        projectSlug: homelab-core-zff-f
+        envSlug: prod
+        secretsPath: /storage/volsync
+  managedKubeSecretReferences:
+    - secretName: volsync-zefir-restic
+      secretNamespace: smarthome
+      creationPolicy: Owner
+      template:
+        includeAllSecrets: true
+        data:
+          RESTIC_REPOSITORY: "s3:http://s3.storage.svc.cluster.local:8333/backups-infra-configs/volsync/smarthome-zefir-bridge"
+---
+apiVersion: volsync.backube/v1alpha1
+kind: ReplicationSource
+metadata:
+  name: zefir-discord-bridge-data
+  namespace: smarthome
+spec:
+  sourcePVC: zefir-discord-bridge-data
+  trigger:
+    schedule: "25 3 * * *"
+  restic:
+    pruneIntervalDays: 7
+    repository: volsync-zefir-restic
+    retain:
+      daily: 14
+      weekly: 8
+      monthly: 6
+    copyMethod: Snapshot
+    storageClassName: piraeus-ha
+    volumeSnapshotClassName: piraeus-ha-snap
+    cacheStorageClassName: local-path
+    cacheCapacity: 512Mi
+    moverSecurityContext:
+      runAsNonRoot: true
+      runAsUser: 1000
+      runAsGroup: 1000
+      fsGroup: 1000
+      seccompProfile:
+        type: RuntimeDefault
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: volsync-mover-egress
+  namespace: smarthome
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/created-by: volsync
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: storage
+            app.kubernetes.io/name: seaweedfs
+            app.kubernetes.io/component: filer
+      toPorts:
+        - ports:
+            - port: "8333"
+              protocol: TCP
+---
+# 3. Paperless-ngx (personal/paperless-data — daily)
+apiVersion: secrets.infisical.com/v1alpha1
+kind: InfisicalSecret
+metadata:
+  name: volsync-paperless-restic
+  namespace: personal
+spec:
+  hostAPI: https://eu.infisical.com/api
+  resyncInterval: 300
+  authentication:
+    universalAuth:
+      credentialsRef:
+        secretName: infisical-core-auth
+        secretNamespace: security
+      secretsScope:
+        projectSlug: homelab-core-zff-f
+        envSlug: prod
+        secretsPath: /storage/volsync
+  managedKubeSecretReferences:
+    - secretName: volsync-paperless-restic
+      secretNamespace: personal
+      creationPolicy: Owner
+      template:
+        includeAllSecrets: true
+        data:
+          RESTIC_REPOSITORY: "s3:http://s3.storage.svc.cluster.local:8333/backups-infra-configs/volsync/personal-paperless"
+---
+apiVersion: volsync.backube/v1alpha1
+kind: ReplicationSource
+metadata:
+  name: paperless-data
+  namespace: personal
+spec:
+  sourcePVC: paperless-data
+  trigger:
+    schedule: "45 3 * * *"
+  restic:
+    pruneIntervalDays: 7
+    repository: volsync-paperless-restic
+    retain:
+      daily: 14
+      weekly: 6
+      monthly: 3
+    copyMethod: Snapshot
+    storageClassName: piraeus-ha
+    volumeSnapshotClassName: piraeus-ha-snap
+    cacheStorageClassName: local-path
+    cacheCapacity: 1Gi
+    moverSecurityContext:
+      runAsNonRoot: true
+      runAsUser: 1000
+      runAsGroup: 1000
+      fsGroup: 1000
+      seccompProfile:
+        type: RuntimeDefault
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: volsync-mover-egress
+  namespace: personal
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/created-by: volsync
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: storage
+            app.kubernetes.io/name: seaweedfs
+            app.kubernetes.io/component: filer
+      toPorts:
+        - ports:
+            - port: "8333"
+              protocol: TCP
+---
+# 4. Komodo MongoDB (gitops/komodo-mongo-data — daily)
+apiVersion: secrets.infisical.com/v1alpha1
+kind: InfisicalSecret
+metadata:
+  name: volsync-komodo-restic
+  namespace: gitops
+spec:
+  hostAPI: https://eu.infisical.com/api
+  resyncInterval: 300
+  authentication:
+    universalAuth:
+      credentialsRef:
+        secretName: infisical-core-auth
+        secretNamespace: security
+      secretsScope:
+        projectSlug: homelab-core-zff-f
+        envSlug: prod
+        secretsPath: /storage/volsync
+  managedKubeSecretReferences:
+    - secretName: volsync-komodo-restic
+      secretNamespace: gitops
+      creationPolicy: Owner
+      template:
+        includeAllSecrets: true
+        data:
+          RESTIC_REPOSITORY: "s3:http://s3.storage.svc.cluster.local:8333/backups-infra-configs/volsync/gitops-komodo-mongo"
+---
+apiVersion: volsync.backube/v1alpha1
+kind: ReplicationSource
+metadata:
+  name: komodo-mongo-data
+  namespace: gitops
+spec:
+  sourcePVC: komodo-mongo-data
+  trigger:
+    schedule: "5 4 * * *"
+  restic:
+    pruneIntervalDays: 7
+    repository: volsync-komodo-restic
+    retain:
+      daily: 14
+      weekly: 6
+      monthly: 3
+    copyMethod: Snapshot
+    storageClassName: piraeus-ha
+    volumeSnapshotClassName: piraeus-ha-snap
+    cacheStorageClassName: local-path
+    cacheCapacity: 1Gi
+    moverSecurityContext:
+      runAsNonRoot: true
+      runAsUser: 999
+      runAsGroup: 999
+      fsGroup: 999
+      seccompProfile:
+        type: RuntimeDefault
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: volsync-mover-egress
+  namespace: gitops
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/created-by: volsync
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: storage
+            app.kubernetes.io/name: seaweedfs
+            app.kubernetes.io/component: filer
+      toPorts:
+        - ports:
+            - port: "8333"
+              protocol: TCP

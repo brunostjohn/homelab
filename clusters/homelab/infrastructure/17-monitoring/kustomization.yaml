@@ -21,6 +21,7 @@ resources:
   - alert-rules.yaml
   - alertmanager-config.yaml
   - dashboards/important.yaml
+  - dashboards/security-gpu.yaml
   - dashboards/workloads-infra.yaml
   - dashboards/workloads-apps.yaml
   - exporters.yaml

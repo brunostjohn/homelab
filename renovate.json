@@ -19,11 +19,27 @@
       "automerge": true
     },
     {
-      "description": "Stateful & cluster engines require manual PR review (with rendered YAML diff)",
+      "description": "EMQX 5.9+ enforces SINGLE_NODE_LICENSE and breaks 3-node clustering; stay on Apache-2.0 5.8.x",
+      "matchPackageNames": ["docker.io/emqx/emqx", "emqx/emqx"],
+      "allowedVersions": "<5.9.0",
+      "automerge": false
+    },
+    {
+      "description": "Stateful, database, search & core smart-home engines require manual PR review (prevents overnight schema/license breakage)",
       "matchPackageNames": [
         "/cloudnative-pg/",
         "/postgres/",
         "/vectorchord/",
+        "/meilisearch/",
+        "/mongo/",
+        "/dragonfly/",
+        "/rabbitmq/",
+        "/emqx/",
+        "/home-assistant/",
+        "/zigbee2mqtt/",
+        "/authentik/",
+        "/vaultwarden/",
+        "/victoria-logs/",
         "/talos/",
         "/cilium/",
         "/piraeus/",

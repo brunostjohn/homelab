@@ -149,11 +149,23 @@ kind: NetworkRuleConfig
 name: allow-public-game-and-torrent-udp
 portSelector:
   ports:
+    - 443
     - 6881
     - 8211
   protocol: udp
 ingress:
   - subnet: 0.0.0.0/0
+---
+apiVersion: v1alpha1
+kind: NetworkRuleConfig
+name: allow-internal-lan-services-udp
+portSelector:
+  ports:
+    - 443
+  protocol: udp
+ingress:
+  - subnet: 10.0.0.0/8
+  - subnet: 100.64.0.0/10
 ---
 apiVersion: v1alpha1
 kind: NetworkRuleConfig

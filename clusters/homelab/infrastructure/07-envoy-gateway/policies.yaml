@@ -13,6 +13,7 @@ spec:
   tls:
     minVersion: "1.2"
     maxVersion: "1.3"
+  http3: {}
   clientIPDetection:
     xForwardedFor:
       numTrustedHops: 0
@@ -30,6 +31,7 @@ spec:
   tls:
     minVersion: "1.3"
     maxVersion: "1.3"
+  http3: {}
   clientIPDetection:
     xForwardedFor:
       numTrustedHops: 0

@@ -43,6 +43,8 @@ spec:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: gitops
         - matchLabels:
+            k8s:io.kubernetes.pod.namespace: identity
+        - matchLabels:
             k8s:io.kubernetes.pod.namespace: smarthome
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: personal

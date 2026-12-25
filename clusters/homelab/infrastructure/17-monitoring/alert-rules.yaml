@@ -186,3 +186,24 @@ spec:
             severity: warning
           annotations:
             summary: "No successful CNPG S3 backup in namespace {{ $labels.namespace }} in >36h!"
+        - alert: HomelabDmzOrIdentityCriticalCVE
+          expr: sum by (exported_namespace, name) (trivy_image_vulnerabilities{severity="Critical",exported_namespace=~"dmz|identity"}) > 0
+          for: 6h
+          labels:
+            severity: warning
+          annotations:
+            summary: "Trivy detected {{ $value }} CRITICAL CVE(s) in sensitive workload {{ $labels.exported_namespace }}/{{ $labels.name }}!"
+        - alert: HomelabGpuOvertemp
+          expr: DCGM_FI_DEV_GPU_TEMP >= 85
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "GPU {{ $labels.modelName }} on {{ $labels.Hostname }} running hot at {{ $value }}°C!"
+        - alert: HomelabVolSyncOutOfSync
+          expr: volsync_volume_out_of_sync == 1
+          for: 6h
+          labels:
+            severity: warning
+          annotations:
+            summary: "VolSync backup {{ $labels.obj_namespace }}/{{ $labels.obj_name }} is out of sync!"

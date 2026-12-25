@@ -113,6 +113,16 @@ agent:
       labels:
         type: containerd
         program: paperless-ngx
+    - source: file
+      filenames:
+        - /var/log/containers/infrared-*_game-servers_infrared-*.log
+        - /var/log/containers/modded-mc-*_game-servers_modded-mc-*.log
+        - /var/log/containers/papermc-*_game-servers_papermc-*.log
+      force_inotify: true
+      poll_without_inotify: false
+      labels:
+        type: containerd
+        program: minecraft
   env:
     - name: COLLECTIONS
       value: >-

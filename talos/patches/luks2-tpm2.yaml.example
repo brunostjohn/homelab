@@ -1,0 +1,23 @@
+# Talos TPM2-Backed LUKS2 Disk Encryption Patch (STATE + EPHEMERAL)
+# NOTE: Talos only encrypts partitions on fresh install/wipe (cannot encrypt mounted ext4/xfs in-place).
+# Prerequisites:
+#   - Proxmox VMs t1/t2/t3: attach vTPM 2.0 (`qm set <vmid> --tpmstate0 local-lvm:1,version=v2.0`)
+#     and reboot VM once so /dev/tpm0 is exposed to Talos.
+#   - Bare-metal t4 (s7): enable Intel PTT / fTPM 2.0 in BIOS so /dev/tpm0 appears.
+# Rollout (one node at a time, maintaining etcd & DRBD quorum):
+#   1. Include this patch in talos/talconfig.yaml and run `just talos-gen`.
+#   2. Drain node cleanly, wipe/reset (`talosctl reset --graceful=true --system-labels-to-wipe STATE,EPHEMERAL`),
+#      and re-apply encrypted machine config.
+---
+machine:
+  systemDiskEncryption:
+    state:
+      provider: luks2
+      keys:
+        - slot: 0
+          tpm: {}
+    ephemeral:
+      provider: luks2
+      keys:
+        - slot: 0
+          tpm: {}

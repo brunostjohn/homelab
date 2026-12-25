@@ -13,8 +13,10 @@ k8sServicePort: 7445
 bpf:
   masquerade: true
   preallocateMaps: true
+  hostLegacyRouting: false
 
 loadBalancer:
+  mode: hybrid
   algorithm: maglev
   acceleration: best-effort
 
@@ -56,11 +58,11 @@ securityContext:
       - SYS_ADMIN
       - SYS_RESOURCE
 
-# Transparent WireGuard encryption between all nodes
+# Transparent WireGuard encryption between all nodes (pods + host-to-host DRBD9/etcd/iSCSI)
 encryption:
   enabled: true
   type: wireguard
-  nodeEncryption: false
+  nodeEncryption: true
 
 # Dual-VLAN L2 announcements: net0 (VLAN 2 Servers 10.0.30.x) & net0.50 (VLAN 50 DMZ 10.50.0.x)
 l2announcements:

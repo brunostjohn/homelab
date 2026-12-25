@@ -226,6 +226,8 @@ spec:
           env:
             - name: MEILI_NO_ANALYTICS
               value: "true"
+            - name: MEILI_UPGRADE_DB
+              value: "true"
             - name: MEILI_MASTER_KEY
               valueFrom:
                 secretKeyRef:

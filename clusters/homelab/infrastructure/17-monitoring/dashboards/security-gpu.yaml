@@ -1,0 +1,199 @@
+# Grafana Dashboard — GPU Telemetry (t4 GTX 1060 + GTX 950) & Trivy CVE Security Triage
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboard-gpu-and-security-triage
+  namespace: monitoring
+  labels:
+    grafana_dashboard: "1"
+  annotations:
+    grafana_folder: "00 - Important"
+data:
+  gpu-and-security-triage.json: |
+    {
+      "uid": "homelab-gpu-security",
+      "title": "GPU Telemetry & Security CVE Triage",
+      "tags": ["important", "gpu", "nvidia", "trivy", "security", "crowdsec"],
+      "timezone": "browser",
+      "schemaVersion": 39,
+      "refresh": "30s",
+      "editable": true,
+      "time": { "from": "now-6h", "to": "now" },
+      "panels": [
+        {
+          "id": 1,
+          "type": "row",
+          "title": "t4 NVIDIA GPU Telemetry (GTX 1060 6GB + GTX 950 2GB)",
+          "gridPos": { "x": 0, "y": 0, "w": 24, "h": 1 },
+          "collapsed": false
+        },
+        {
+          "id": 2,
+          "type": "timeseries",
+          "title": "GPU Utilization (%)",
+          "gridPos": { "x": 0, "y": 1, "w": 8, "h": 7 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "unit": "percent", "min": 0, "max": 100 } },
+          "targets": [
+            {
+              "expr": "DCGM_FI_DEV_GPU_UTIL",
+              "legendFormat": "{{modelName}} (gpu{{gpu}})",
+              "refId": "A"
+            }
+          ]
+        },
+        {
+          "id": 3,
+          "type": "timeseries",
+          "title": "GPU VRAM Used (MiB)",
+          "gridPos": { "x": 8, "y": 1, "w": 8, "h": 7 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "unit": "decmbytes", "min": 0 } },
+          "targets": [
+            {
+              "expr": "DCGM_FI_DEV_FB_USED",
+              "legendFormat": "Used {{modelName}}",
+              "refId": "A"
+            },
+            {
+              "expr": "DCGM_FI_DEV_FB_TOTAL",
+              "legendFormat": "Total {{modelName}}",
+              "refId": "B"
+            }
+          ]
+        },
+        {
+          "id": 4,
+          "type": "timeseries",
+          "title": "GPU Temperature (°C) & Power (W)",
+          "gridPos": { "x": 16, "y": 1, "w": 8, "h": 7 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "unit": "celsius" } },
+          "targets": [
+            {
+              "expr": "DCGM_FI_DEV_GPU_TEMP",
+              "legendFormat": "Temp {{modelName}}",
+              "refId": "A"
+            },
+            {
+              "expr": "DCGM_FI_DEV_POWER_USAGE",
+              "legendFormat": "Watts {{modelName}}",
+              "refId": "B"
+            }
+          ]
+        },
+        {
+          "id": 10,
+          "type": "row",
+          "title": "Trivy CVE Triage & Runtime Security",
+          "gridPos": { "x": 0, "y": 8, "w": 24, "h": 1 },
+          "collapsed": false
+        },
+        {
+          "id": 11,
+          "type": "stat",
+          "title": "Critical CVEs (DMZ + Identity)",
+          "gridPos": { "x": 0, "y": 9, "w": 6, "h": 4 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": {
+            "defaults": {
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  { "color": "green", "value": null },
+                  { "color": "red", "value": 1 }
+                ]
+              }
+            }
+          },
+          "targets": [
+            {
+              "expr": "sum(trivy_image_vulnerabilities{severity=\"Critical\",exported_namespace=~\"dmz|identity\"}) or vector(0)",
+              "refId": "A"
+            }
+          ]
+        },
+        {
+          "id": 12,
+          "type": "stat",
+          "title": "Cluster Critical CVEs",
+          "gridPos": { "x": 6, "y": 9, "w": 6, "h": 4 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": {
+            "defaults": {
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  { "color": "green", "value": null },
+                  { "color": "orange", "value": 1 },
+                  { "color": "red", "value": 50 }
+                ]
+              }
+            }
+          },
+          "targets": [
+            {
+              "expr": "sum(trivy_image_vulnerabilities{severity=\"Critical\"}) or vector(0)",
+              "refId": "A"
+            }
+          ]
+        },
+        {
+          "id": 13,
+          "type": "stat",
+          "title": "Tetragon Events (24h)",
+          "gridPos": { "x": 12, "y": 9, "w": 6, "h": 4 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "targets": [
+            {
+              "expr": "sum(increase(tetragon_policy_events_total[24h])) or vector(0)",
+              "refId": "A"
+            }
+          ]
+        },
+        {
+          "id": 14,
+          "type": "stat",
+          "title": "CrowdSec Active Decisions",
+          "gridPos": { "x": 18, "y": 9, "w": 6, "h": 4 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "targets": [
+            {
+              "expr": "sum(cs_active_decisions) or vector(0)",
+              "refId": "A"
+            }
+          ]
+        },
+        {
+          "id": 15,
+          "type": "bargauge",
+          "title": "Critical CVEs by Namespace",
+          "gridPos": { "x": 0, "y": 13, "w": 12, "h": 8 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "targets": [
+            {
+              "expr": "sort_desc(sum by (exported_namespace) (trivy_image_vulnerabilities{severity=\"Critical\"}) > 0)",
+              "legendFormat": "{{exported_namespace}}",
+              "instant": true,
+              "refId": "A"
+            }
+          ]
+        },
+        {
+          "id": 16,
+          "type": "bargauge",
+          "title": "Top 12 Workloads by Critical CVEs",
+          "gridPos": { "x": 12, "y": 13, "w": 12, "h": 8 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "targets": [
+            {
+              "expr": "topk(12, sum by (exported_namespace, resource_name) (trivy_image_vulnerabilities{severity=\"Critical\"}) > 0)",
+              "legendFormat": "{{exported_namespace}}/{{resource_name}}",
+              "instant": true,
+              "refId": "A"
+            }
+          ]
+        }
+      ]
+    }

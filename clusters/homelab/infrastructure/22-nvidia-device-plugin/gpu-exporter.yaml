@@ -1,0 +1,227 @@
+# NVIDIA GPU Telemetry Exporter for t4 (GTX 1060 6GB Pascal + GTX 950 2GB Maxwell)
+# Zero-dependency Node.js 24 exporter invoking nvidia-smi under runtimeClassName: nvidia.
+# Emits standard DCGM_FI_DEV_* Prometheus metrics compatible with Grafana NVIDIA dashboards
+# without DCGM 4.x's drop of Maxwell/Pascal consumer GeForce support.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nvidia-gpu-exporter-code
+  namespace: kube-system
+data:
+  exporter.mjs: |
+    import http from "node:http";
+    import { execFile } from "node:child_process";
+
+    const PORT = Number(process.env.PORT || 9400);
+    const NODE = process.env.NODE_NAME || "t4";
+    const QUERY = [
+      "index",
+      "uuid",
+      "name",
+      "utilization.gpu",
+      "utilization.memory",
+      "memory.used",
+      "memory.free",
+      "memory.total",
+      "temperature.gpu",
+      "power.draw",
+      "clocks.current.sm",
+      "fan.speed",
+    ].join(",");
+
+    function esc(v) {
+      return String(v || "").replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+    }
+
+    function num(v) {
+      const n = parseFloat(String(v || "").trim());
+      return Number.isFinite(n) ? n : null;
+    }
+
+    function collect() {
+      return new Promise((resolve) => {
+        execFile(
+          "nvidia-smi",
+          [`--query-gpu=${QUERY}`, "--format=csv,noheader,nounits"],
+          { timeout: 4000 },
+          (err, stdout) => {
+            if (err) {
+              resolve(`# ERROR nvidia-smi failed: ${err.message}\n`);
+              return;
+            }
+            const lines = stdout.trim().split("\n").filter(Boolean);
+            const out = [
+              "# HELP DCGM_FI_DEV_GPU_UTIL GPU utilization (in %).",
+              "# TYPE DCGM_FI_DEV_GPU_UTIL gauge",
+              "# HELP DCGM_FI_DEV_MEM_COPY_UTIL Memory utilization (in %).",
+              "# TYPE DCGM_FI_DEV_MEM_COPY_UTIL gauge",
+              "# HELP DCGM_FI_DEV_FB_USED Framebuffer memory used (in MiB).",
+              "# TYPE DCGM_FI_DEV_FB_USED gauge",
+              "# HELP DCGM_FI_DEV_FB_FREE Framebuffer memory free (in MiB).",
+              "# TYPE DCGM_FI_DEV_FB_FREE gauge",
+              "# HELP DCGM_FI_DEV_FB_TOTAL Framebuffer memory total (in MiB).",
+              "# TYPE DCGM_FI_DEV_FB_TOTAL gauge",
+              "# HELP DCGM_FI_DEV_GPU_TEMP GPU temperature (in C).",
+              "# TYPE DCGM_FI_DEV_GPU_TEMP gauge",
+              "# HELP DCGM_FI_DEV_POWER_USAGE Power draw (in W).",
+              "# TYPE DCGM_FI_DEV_POWER_USAGE gauge",
+              "# HELP DCGM_FI_DEV_SM_CLOCK SM clock frequency (in MHz).",
+              "# TYPE DCGM_FI_DEV_SM_CLOCK gauge",
+              "# HELP DCGM_FI_DEV_FAN_SPEED Fan speed (in %).",
+              "# TYPE DCGM_FI_DEV_FAN_SPEED gauge",
+            ];
+            for (const line of lines) {
+              const cols = line.split(",").map((s) => s.trim());
+              if (cols.length < 12) continue;
+              const [idx, uuid, name, gpuUtil, memUtil, fbUsed, fbFree, fbTotal, temp, pwr, smClk, fan] = cols;
+              const labels = `gpu="${esc(idx)}",UUID="${esc(uuid)}",modelName="${esc(name)}",Hostname="${esc(NODE)}"`;
+              const emit = (metric, raw) => {
+                const v = num(raw);
+                if (v !== null) out.push(`${metric}{${labels}} ${v}`);
+              };
+              emit("DCGM_FI_DEV_GPU_UTIL", gpuUtil);
+              emit("DCGM_FI_DEV_MEM_COPY_UTIL", memUtil);
+              emit("DCGM_FI_DEV_FB_USED", fbUsed);
+              emit("DCGM_FI_DEV_FB_FREE", fbFree);
+              emit("DCGM_FI_DEV_FB_TOTAL", fbTotal);
+              emit("DCGM_FI_DEV_GPU_TEMP", temp);
+              emit("DCGM_FI_DEV_POWER_USAGE", pwr);
+              emit("DCGM_FI_DEV_SM_CLOCK", smClk);
+              emit("DCGM_FI_DEV_FAN_SPEED", fan);
+            }
+            resolve(out.join("\n") + "\n");
+          },
+        );
+      });
+    }
+
+    const server = http.createServer(async (req, res) => {
+      if (req.url === "/healthz") {
+        res.writeHead(200, { "Content-Type": "text/plain" });
+        res.end("ok\n");
+        return;
+      }
+      if (req.url === "/metrics") {
+        const body = await collect();
+        res.writeHead(200, { "Content-Type": "text/plain; version=0.0.4; charset=utf-8" });
+        res.end(body);
+        return;
+      }
+      res.writeHead(404);
+      res.end("not found\n");
+    });
+
+    server.listen(PORT, "0.0.0.0", () => {
+      console.log(`nvidia-gpu-exporter listening on :${PORT} (node=${NODE})`);
+    });
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: nvidia-gpu-exporter
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/name: nvidia-gpu-exporter
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: nvidia-gpu-exporter
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: nvidia-gpu-exporter
+    spec:
+      runtimeClassName: nvidia
+      automountServiceAccountToken: false
+      nodeSelector:
+        homelab.zefirsroyal.cloud/gpu: nvidia-pascal
+      tolerations:
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: exporter
+          image: docker.io/library/node:24-alpine
+          command: ["node", "/app/exporter.mjs"]
+          ports:
+            - name: metrics
+              containerPort: 9400
+              protocol: TCP
+          env:
+            - name: PORT
+              value: "9400"
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: NVIDIA_VISIBLE_DEVICES
+              value: all
+            - name: NVIDIA_DRIVER_CAPABILITIES
+              value: utility
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 96Mi
+          volumeMounts:
+            - name: code
+              mountPath: /app
+              readOnly: true
+      volumes:
+        - name: code
+          configMap:
+            name: nvidia-gpu-exporter-code
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nvidia-gpu-exporter
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/name: nvidia-gpu-exporter
+spec:
+  selector:
+    app.kubernetes.io/name: nvidia-gpu-exporter
+  ports:
+    - name: metrics
+      port: 9400
+      targetPort: metrics
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: nvidia-gpu-exporter
+  namespace: kube-system
+  labels:
+    release: monitoring
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: nvidia-gpu-exporter
+  endpoints:
+    - port: metrics
+      interval: 15s
