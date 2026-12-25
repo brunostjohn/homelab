@@ -235,7 +235,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: emqx
-          image: docker.io/emqx/emqx:5.8.8
+          image: docker.io/emqx/emqx:5.10.6@sha256:2ad9e3c65862b3d3a5758796a0c66989383ced673629116ae4e6549489490dff
           lifecycle:
             preStop:
               exec:
