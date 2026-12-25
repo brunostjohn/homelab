@@ -442,6 +442,9 @@ spec:
               - X-authentik-email
               - X-authentik-uid
               - X-Management-Key
+      timeouts:
+        request: 600s
+        backendRequest: 600s
       backendRefs:
         - name: cliproxy
           port: 8317

@@ -10,6 +10,7 @@ helmCharts:
     valuesFile: values.yaml
 
 resources:
+  - snapshot-controller.yaml
   - backups.yaml
 
 patches:
