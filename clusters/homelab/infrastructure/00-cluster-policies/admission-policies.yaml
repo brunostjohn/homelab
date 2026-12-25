@@ -49,6 +49,7 @@ spec:
   validations:
     - expression: >-
         (has(object.metadata.labels) && ('homelab.zefirsroyal.cloud/needs-k8s-api' in object.metadata.labels) && object.metadata.labels['homelab.zefirsroyal.cloud/needs-k8s-api'] == 'true')
+        || (has(object.metadata.labels) && ('app.kubernetes.io/created-by' in object.metadata.labels) && object.metadata.labels['app.kubernetes.io/created-by'] == 'volsync' && object.spec.containers.all(c, c.image.startsWith('quay.io/backube/volsync:')))
         || (has(object.spec.automountServiceAccountToken) && object.spec.automountServiceAccountToken == false)
       message: "App pods must set automountServiceAccountToken: false (unless explicitly labeled homelab.zefirsroyal.cloud/needs-k8s-api=true)."
 ---
