@@ -76,7 +76,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: gotenberg
-          image: docker.io/gotenberg/gotenberg:9.7
+          image: docker.io/gotenberg/gotenberg:9.16@sha256:bb1516dc41ef6cfdea4a38101db56613d21238c6e7bd4cc0066c054a83634c1d
           command: ["gotenberg", "--chromium-disable-javascript=true", "--chromium-allow-list=file:///tmp/.*"]
           ports:
             - name: http
