@@ -39,6 +39,11 @@
       "matchDatasources": ["helm"],
       "matchDepNames": ["immich"],
       "enabled": false
+    },
+    {
+      "description": "Private GHCR packages are updated manually from their private repositories",
+      "matchPackageNames": ["ghcr.io/brunostjohn/uncharted-couples-deck"],
+      "enabled": false
     }
   ],
   "npm": {
