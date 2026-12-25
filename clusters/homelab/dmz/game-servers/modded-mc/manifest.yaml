@@ -105,7 +105,7 @@ spec:
             - name: background-pregen-config
               mountPath: /config/background-pregen
         - name: mc-monitor
-          image: docker.io/itzg/mc-monitor:1.21.0@sha256:f5e15a04fb29ee6befd768fcdf9009e9c642197430edfed371415276e9ee1c1f
+          image: docker.io/itzg/mc-monitor:1.22.0@sha256:29ddb820b944a606aabc2dc73bcff52e9870c4d245f4ff58448cd4032f1d06dc
           args: ["export-for-prometheus"]
           ports:
             - name: metrics
