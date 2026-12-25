@@ -253,7 +253,7 @@ spec:
               mountPath: /run-nginx
       containers:
         - name: ecpa-web
-          image: docker.io/eceasy/cli-proxy-api:v8.1.37@sha256:d071d69cdb0d59431d70557c028dafd67880b8749c033f3a95d999af8108975f
+          image: docker.io/eceasy/cli-proxy-api:v8.1.38@sha256:0d70c7f81244a8a90e9a3925325f9cf26a3b420b76cecf3a65a9d52e80405057
           workingDir: /data/ecpa-bin/v0.3.159
           command:
             - /data/ecpa-bin/v0.3.159/EasyCLIProxyAPI-web
