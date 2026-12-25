@@ -66,7 +66,7 @@ spec:
         homelab.zefirsroyal.cloud/storage-piraeus: "true"
       containers:
         - name: qbittorrent
-          image: ghcr.io/home-operations/qbittorrent:5.3.1
+          image: ghcr.io/home-operations/qbittorrent:5.3.2@sha256:521b3d7d413eef94113ae9fde15c7589fc83480754a279d2da87d45b4d8b53f3
           ports:
             - name: http
               containerPort: 8080
