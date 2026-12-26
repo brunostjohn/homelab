@@ -359,6 +359,9 @@
     - .config/t3os
     - .config/systemd/user
     - .codex
+    - .gemini
+    - .gemini/config
+    - .gemini/antigravity-cli
 
 - name: Deploy declarative ~/.profile.d-forge
   ansible.builtin.copy:
@@ -413,38 +416,62 @@
     [ -x "$HOME/.capy/bin/capy" ] || curl -fsSL https://downloads.capy.ai/stable/dock/install.sh | sh
     [ -x "$HOME/.local/bin/devin" ] || (curl -fsSL https://cli.devin.ai/install.sh | bash || true)
     [ -x "$HOME/.local/bin/claude" ] || (curl -fsSL https://claude.ai/install.sh | bash || true)
+    [ -x "$HOME/.local/bin/agy" ] || (curl -fsSL https://antigravity.google/cli/install.sh | bash || true)
     [ -x "$HOME/.bun/bin/codex" ] || "$HOME/.bun/bin/bun" add -g @openai/codex >/dev/null 2>&1 || true
     [ -x "$HOME/.bun/bin/codex" ] && ln -sf "$HOME/.bun/bin/codex" "$HOME/.local/bin/codex" || true
   args:
     executable: /bin/bash
   changed_when: false
 
-- name: Register desktop MCP server in Claude Code and Codex configs
+- name: Register desktop MCP server and global rules in Claude Code, Codex, and Antigravity
   become: true
   become_user: "{{ forge_user }}"
-  ansible.builtin.shell: |
-    set -euo pipefail
-    export PATH="$HOME/.local/bin:$HOME/.bun/bin:/usr/local/bin:/usr/bin:/bin"
-    if command -v claude >/dev/null 2>&1; then
-      claude mcp remove --scope user desktop >/dev/null 2>&1 || true
-      claude mcp add --scope user desktop -- /usr/bin/python3 /usr/local/lib/t3os/desktop_mcp.py >/dev/null
-    fi
-    python3 - <<'PY'
-    from pathlib import Path
-    p = Path.home() / ".codex/config.toml"
-    p.parent.mkdir(exist_ok=True)
-    s = p.read_text() if p.exists() else ""
-    head = "[mcp_servers.desktop]\n"
-    if head not in s:
-        s = (s.rstrip("\n") + "\n\n" if s.strip() else "") + head + \
-            'default_tools_approval_mode = "approve"\n' \
-            'command = "/usr/bin/python3"\n' \
-            'args = ["/usr/local/lib/t3os/desktop_mcp.py"]\n'
-    elif "default_tools_approval_mode" not in s.split(head, 1)[1].split("\n[", 1)[0]:
-        s = s.replace(head, head + 'default_tools_approval_mode = "approve"\n', 1)
-    p.write_text(s)
-    PY
-  args:
+  ansible.builtin.shell:
+    cmd: |
+      set -euo pipefail
+      export PATH="$HOME/.local/bin:$HOME/.bun/bin:/usr/local/bin:/usr/bin:/bin"
+      if command -v claude >/dev/null 2>&1; then
+        claude mcp remove --scope user desktop >/dev/null 2>&1 || true
+        claude mcp add --scope user desktop -- /usr/bin/python3 /usr/local/lib/t3os/desktop_mcp.py >/dev/null
+      fi
+      ln -sfn /etc/t3os/AGENTS.md "$HOME/.gemini/AGENTS.md"
+      python3 - <<'PY'
+      import json
+      from pathlib import Path
+
+      # Codex desktop MCP (auto-approved since it only touches the session's own isolated screen)
+      p = Path.home() / ".codex/config.toml"
+      p.parent.mkdir(exist_ok=True)
+      s = p.read_text() if p.exists() else ""
+      head = "[mcp_servers.desktop]\n"
+      if head not in s:
+          s = (s.rstrip("\n") + "\n\n" if s.strip() else "") + head + \
+              'default_tools_approval_mode = "approve"\n' \
+              'command = "/usr/bin/python3"\n' \
+              'args = ["/usr/local/lib/t3os/desktop_mcp.py"]\n'
+      elif "default_tools_approval_mode" not in s.split(head, 1)[1].split("\n[", 1)[0]:
+          s = s.replace(head, head + 'default_tools_approval_mode = "approve"\n', 1)
+      p.write_text(s)
+
+      # Antigravity global MCP server (shared across agy CLI, App, and T3 Code Antigravity-ACP)
+      mcp_path = Path.home() / ".gemini/config/mcp_config.json"
+      mcp_path.parent.mkdir(parents=True, exist_ok=True)
+      mcp_cfg = json.loads(mcp_path.read_text()) if mcp_path.exists() and mcp_path.read_text().strip() else dict()
+      mcp_cfg.setdefault("mcpServers", dict())["desktop"] = dict(
+          command="/usr/bin/python3",
+          args=["/usr/local/lib/t3os/desktop_mcp.py"],
+      )
+      mcp_path.write_text(json.dumps(mcp_cfg, indent=2) + "\n")
+
+      # Antigravity CLI autonomous settings on dedicated agent VM
+      agy_cfg_path = Path.home() / ".gemini/antigravity-cli/settings.json"
+      agy_cfg_path.parent.mkdir(parents=True, exist_ok=True)
+      agy_cfg = json.loads(agy_cfg_path.read_text()) if agy_cfg_path.exists() and agy_cfg_path.read_text().strip() else dict()
+      agy_cfg.setdefault("$schema", "https://antigravity.google/schemas/v1/settings.json")
+      agy_cfg["toolPermission"] = "always-proceed"
+      agy_cfg["allowNonWorkspaceAccess"] = True
+      agy_cfg_path.write_text(json.dumps(agy_cfg, indent=2) + "\n")
+      PY
     executable: /bin/bash
   changed_when: false
 
