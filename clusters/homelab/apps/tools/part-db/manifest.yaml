@@ -89,7 +89,7 @@ spec:
         homelab.zefirsroyal.cloud/storage-piraeus: "true"
       containers:
         - name: part-db
-          image: docker.io/jbtronics/part-db1:v2.20.7
+          image: docker.io/jbtronics/part-db1:v2.22.4@sha256:ab5459c4dc2743b97f3db7803be1301df3645e5bbe48a60a524128d88e2a0285
           ports:
             - name: http
               containerPort: 80
