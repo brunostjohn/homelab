@@ -32,7 +32,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: uncharted
-          image: ghcr.io/brunostjohn/uncharted-couples-deck:v1.0.0@sha256:efa67ffcf3a70e9c63c03623984a6db8802e4c7153ed888a664cea47a3ba2e22
+          image: ghcr.io/brunostjohn/uncharted-couples-deck:v1.0.0@sha256:4993daf2bee99351723cc9a3cb9cb71e29655c8d23c7d496d1c8f37a015d6509
           ports:
             - name: http
               containerPort: 8080
