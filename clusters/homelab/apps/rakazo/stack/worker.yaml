@@ -35,7 +35,7 @@ spec:
       terminationGracePeriodSeconds: 3000
       containers:
       - name: worker
-        image: ghcr.io/elie222/rakazo/app@sha256:5d457d5a8ee77c320acc086237d6b2838b54a06dcf62bab607610a89c3aba8c2
+        image: ghcr.io/elie222/rakazo/app@sha256:959bd573f90f2dd0abd31211e30fd331ee2b3c9b57dbcea5ace9cb806e5cf8a5
         imagePullPolicy: IfNotPresent
         workingDir: "/app/apps/worker"
         securityContext:
