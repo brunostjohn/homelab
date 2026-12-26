@@ -112,3 +112,33 @@ roleRef:
   kind: ClusterRole
   name: rakazo-household-ops
   apiGroup: rbac.authorization.k8s.io
+---
+# Least-privilege RBAC for CrowdSec L4 eBPF bouncer: manage ONLY the single
+# CiliumNetworkPolicy/crowdsec-l4-game-servers-ban in namespace game-servers.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: crowdsec-l4-bouncer
+  namespace: game-servers
+rules:
+  - apiGroups: ["cilium.io"]
+    resources: ["ciliumnetworkpolicies"]
+    verbs: ["create"]
+  - apiGroups: ["cilium.io"]
+    resources: ["ciliumnetworkpolicies"]
+    resourceNames: ["crowdsec-l4-game-servers-ban"]
+    verbs: ["get", "update", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: crowdsec-l4-bouncer
+  namespace: game-servers
+subjects:
+  - kind: ServiceAccount
+    name: crowdsec-l4-bouncer
+    namespace: security
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: crowdsec-l4-bouncer

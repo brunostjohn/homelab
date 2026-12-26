@@ -1,0 +1,220 @@
+# Zero-Trust CiliumNetworkPolicies for Rakazo core pods (api, worker, web, mail-bruno)
+# Replaces unrestricted RFC1918/world egress with explicit internal peer & Cilium L7 toFQDNs allowlists.
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: rakazo-web-zero-trust
+  namespace: rakazo
+spec:
+  endpointSelector:
+    matchLabels:
+      app: rakazo-web
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: networking
+      toPorts:
+        - ports:
+            - port: "5173"
+              protocol: TCP
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app: rakazo-api
+      toPorts:
+        - ports:
+            - port: "3100"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: rakazo-core-zero-trust
+  namespace: rakazo
+spec:
+  endpointSelector:
+    matchExpressions:
+      - key: app
+        operator: In
+        values: ["rakazo-api", "rakazo-worker"]
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: networking
+        - matchLabels:
+            app: rakazo-web
+        - matchLabels:
+            app: rakazo-api
+        - matchLabels:
+            app: rakazo-worker
+      toPorts:
+        - ports:
+            - port: "3100"
+              protocol: TCP
+    # Allow claw sandbox VM (10.0.194.215) -> NodePort 32100 -> rakazo-api:3100
+    - fromCIDR:
+        - 10.0.194.215/32
+      toPorts:
+        - ports:
+            - port: "3100"
+              protocol: TCP
+    - fromEntities:
+        - host
+        - remote-node
+      toPorts:
+        - ports:
+            - port: "3100"
+              protocol: TCP
+  egress:
+    # CoreDNS with L7 DNS inspection enabled for toFQDNs enforcement
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+          rules:
+            dns:
+              - matchPattern: "*"
+    # In-namespace peers (honcho, embeddings, MCP servers, api)
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: rakazo
+      toPorts:
+        - ports:
+            - port: "3100"
+              protocol: TCP
+            - port: "8000"
+              protocol: TCP
+            - port: "8080"
+              protocol: TCP
+    # Postgres Core
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: databases
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
+    # SeaweedFS S3 (scoped bucket key)
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: storage
+            app.kubernetes.io/name: seaweedfs
+      toPorts:
+        - ports:
+            - port: "8333"
+              protocol: TCP
+    # Local CLIProxy LLM router
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: ai
+            app.kubernetes.io/name: cliproxy
+      toPorts:
+        - ports:
+            - port: "8317"
+              protocol: TCP
+    # Authentik OIDC via internal-gateway (hostAliases + LB VIP)
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: networking
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+            - port: "10443"
+              protocol: TCP
+    - toCIDR:
+        - 10.0.30.10/32
+        - 10.96.254.43/32
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+    # Claw Docker VM sandbox supervisor & screen proxy
+    - toCIDR:
+        - 10.0.194.215/32
+      toPorts:
+        - ports:
+            - port: "7091"
+              protocol: TCP
+            - port: "5173"
+              protocol: TCP
+    # Strict FQDN-allowlisted external HTTPS egress (blocks arbitrary C2/LAN/cloud exfil)
+    - toFQDNs:
+        - matchName: "api.resend.com"
+        - matchPattern: "*.resend.com"
+        - matchName: "composio.dev"
+        - matchPattern: "*.composio.dev"
+        - matchName: "api.openai.com"
+        - matchName: "api.anthropic.com"
+        - matchName: "generativelanguage.googleapis.com"
+        - matchName: "openrouter.ai"
+        - matchName: "api.deepseek.com"
+        - matchName: "api.groq.com"
+        - matchName: "api.x.ai"
+        - matchName: "github.com"
+        - matchName: "api.github.com"
+        - matchPattern: "*.githubusercontent.com"
+        - matchPattern: "*.googleapis.com"
+        - matchName: "accounts.google.com"
+        - matchName: "discord.com"
+        - matchPattern: "*.discord.com"
+        - matchName: "slack.com"
+        - matchPattern: "*.slack.com"
+        - matchName: "api.telegram.org"
+        - matchName: "api.linear.app"
+        - matchName: "api.notion.com"
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: mail-bruno-fqdn-egress
+  namespace: rakazo
+spec:
+  endpointSelector:
+    matchLabels:
+      app: mail-bruno
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toFQDNs:
+        - matchName: "imap.mail.me.com"
+        - matchName: "smtp.mail.me.com"
+        - matchPattern: "*.mail.me.com"
+      toPorts:
+        - ports:
+            - port: "993"
+              protocol: TCP
+            - port: "587"
+              protocol: TCP

@@ -15,6 +15,7 @@ resources:
   - api.yaml
   - worker.yaml
   - web.yaml
+  - netpol.yaml
   - httproute.yaml
   - homeassistant-mcp.yaml
   - kubernetes-mcp.yaml

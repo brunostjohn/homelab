@@ -179,6 +179,7 @@ metadata:
     io.cilium/lb-ipam-ips: "10.50.0.21"
 spec:
   type: LoadBalancer
+  externalTrafficPolicy: Local
   selector:
     app.kubernetes.io/name: palworld
   ports:
@@ -266,14 +267,33 @@ spec:
               protocol: UDP
             - port: "53"
               protocol: TCP
-    - toEntities:
-        - world
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toFQDNs:
+        - matchPattern: "*.steampowered.com"
+        - matchPattern: "*.steamstatic.com"
+        - matchPattern: "*.steamcontent.com"
+        - matchPattern: "*.steamgames.com"
+        - matchPattern: "*.epicgames.dev"
+        - matchPattern: "*.epicgames.com"
+        - matchPattern: "*.pocketpair.jp"
+        - matchPattern: "*.akamaihd.net"
+        - matchPattern: "*.akamaized.net"
+        - matchPattern: "*.cloudfront.net"
+        - matchName: "api.ipify.org"
+        - matchName: "ifconfig.me"
+        - matchName: "checkip.amazonaws.com"
       toPorts:
         - ports:
             - port: "80"
               protocol: TCP
             - port: "443"
               protocol: TCP
+    - toEntities:
+        - world
+      toPorts:
+        - ports:
             - port: "27015"
               protocol: UDP
             - port: "27015"

@@ -158,8 +158,26 @@ spec:
               protocol: UDP
             - port: "53"
               protocol: TCP
-    - toEntities:
-        - world
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toFQDNs:
+        - matchPattern: "*.minecraft.net"
+        - matchPattern: "*.mojang.com"
+        - matchPattern: "*.minecraftservices.com"
+        - matchPattern: "*.xboxlive.com"
+        - matchPattern: "*.microsoftonline.com"
+        - matchPattern: "*.papermc.io"
+        - matchPattern: "*.modrinth.com"
+        - matchPattern: "*.fabricmc.net"
+        - matchPattern: "*.spigotmc.org"
+        - matchPattern: "*.hangar.papermc.io"
+        - matchPattern: "*.maven.org"
+        - matchName: "github.com"
+        - matchName: "api.github.com"
+        - matchPattern: "*.githubusercontent.com"
+        - matchPattern: "*.lucko.me"
+        - matchPattern: "*.bstats.org"
       toPorts:
         - ports:
             - port: "80"

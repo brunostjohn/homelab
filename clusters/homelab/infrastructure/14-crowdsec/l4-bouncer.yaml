@@ -1,0 +1,398 @@
+# CrowdSec L4 eBPF Firewall Bouncer for DMZ Game Servers (Minecraft 25565/tcp, Palworld 8211/udp)
+# Zero-dependency Node.js 24 controller polling CrowdSec LAPI (/v1/decisions?type=ban) every 30s
+# and reconciling CiliumNetworkPolicy/crowdsec-l4-game-servers-ban (ingressDeny fromCIDR) in
+# namespace game-servers so bans drop in kernel eBPF before reaching infrared or palworld.
+# Prioritizes 100% of local CrowdSec/AppSec/cscli decisions first, then CAPI up to MAX_CIDRS (500),
+# and strictly exempts RFC1918 + Tailscale CGNAT CIDRs.
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: crowdsec-l4-bouncer
+  namespace: security
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: crowdsec-l4-bouncer-code
+  namespace: security
+data:
+  bouncer.mjs: |
+    import fs from "node:fs";
+    import http from "node:http";
+    import https from "node:https";
+
+    const LAPI_URL = (process.env.LAPI_URL || "http://crowdsec-service.security.svc.cluster.local:8080").replace(/\/$/, "");
+    const API_KEY = (process.env.BOUNCER_KEY || "").trim();
+    const TARGET_NS = process.env.TARGET_NAMESPACE || "game-servers";
+    const CNP_NAME = process.env.CNP_NAME || "crowdsec-l4-game-servers-ban";
+    const POLL_MS = Number(process.env.POLL_INTERVAL_MS || 30000);
+    const MAX_CIDRS = Number(process.env.MAX_CIDRS || 500);
+    const METRICS_PORT = Number(process.env.METRICS_PORT || 8082);
+
+    const K8S_HOST = process.env.KUBERNETES_SERVICE_HOST;
+    const K8S_PORT = process.env.KUBERNETES_SERVICE_PORT || "443";
+    const SA_TOKEN_PATH = "/var/run/secrets/kubernetes.io/serviceaccount/token";
+    const SA_CA_PATH = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt";
+
+    const state = {
+      activeBans: 0,
+      localBans: 0,
+      capiBans: 0,
+      syncTotal: 0,
+      syncErrors: 0,
+      lastSyncEpoch: 0,
+      lastHash: "",
+      healthy: false,
+    };
+
+    function log(msg) {
+      console.log(`${new Date().toISOString()} [crowdsec-l4] ${msg}`);
+    }
+
+    function parseIPv4(ip) {
+      const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:\/(\d{1,2}))?$/.exec(ip.trim());
+      if (!m) return null;
+      const o = [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])];
+      if (o.some((x) => x > 255)) return null;
+      const prefix = m[5] !== undefined ? Number(m[5]) : 32;
+      if (prefix < 8 || prefix > 32) return null;
+      // Strictly exempt private/internal/Tailscale/loopback/link-local/multicast/documentation ranges
+      if (
+        o[0] === 0 ||
+        o[0] === 10 ||
+        o[0] === 127 ||
+        (o[0] === 100 && o[1] >= 64 && o[1] <= 127) ||
+        (o[0] === 169 && o[1] === 254) ||
+        (o[0] === 172 && o[1] >= 16 && o[1] <= 31) ||
+        (o[0] === 192 && o[1] === 168) ||
+        o[0] >= 224
+      ) {
+        return null;
+      }
+      return `${o[0]}.${o[1]}.${o[2]}.${o[3]}/${prefix}`;
+    }
+
+    function fetchDecisions() {
+      return new Promise((resolve, reject) => {
+        const url = new URL(`${LAPI_URL}/v1/decisions?type=ban`);
+        const mod = url.protocol === "https:" ? https : http;
+        const req = mod.request(
+          url,
+          { method: "GET", headers: { "X-Api-Key": API_KEY, Accept: "application/json" }, timeout: 10000 },
+          (res) => {
+            let body = "";
+            res.on("data", (c) => (body += c));
+            res.on("end", () => {
+              if (res.statusCode < 200 || res.statusCode >= 300) {
+                return reject(new Error(`LAPI HTTP ${res.statusCode}: ${body.slice(0, 200)}`));
+              }
+              try {
+                const parsed = body.trim() ? JSON.parse(body) : [];
+                resolve(Array.isArray(parsed) ? parsed : []);
+              } catch (e) {
+                reject(e);
+              }
+            });
+          },
+        );
+        req.on("timeout", () => req.destroy(new Error("LAPI request timed out")));
+        req.on("error", reject);
+        req.end();
+      });
+    }
+
+    function k8sRequest(method, path, payload) {
+      return new Promise((resolve, reject) => {
+        const token = fs.readFileSync(SA_TOKEN_PATH, "utf8").trim();
+        const ca = fs.readFileSync(SA_CA_PATH);
+        const body = payload ? JSON.stringify(payload) : null;
+        const req = https.request(
+          {
+            host: K8S_HOST,
+            port: K8S_PORT,
+            path,
+            method,
+            ca,
+            headers: {
+              Authorization: `Bearer ${token}`,
+              Accept: "application/json",
+              ...(body ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) } : {}),
+            },
+            timeout: 10000,
+          },
+          (res) => {
+            let out = "";
+            res.on("data", (c) => (out += c));
+            res.on("end", () => resolve({ status: res.statusCode, body: out }));
+          },
+        );
+        req.on("timeout", () => req.destroy(new Error("k8s API request timed out")));
+        req.on("error", reject);
+        if (body) req.write(body);
+        req.end();
+      });
+    }
+
+    async function reconcileCNP(cidrs) {
+      const apiBase = `/apis/cilium.io/v2/namespaces/${TARGET_NS}/ciliumnetworkpolicies`;
+      const existing = await k8sRequest("GET", `${apiBase}/${CNP_NAME}`);
+      const ingressDeny =
+        cidrs.length > 0
+          ? [
+              {
+                fromCIDR: cidrs,
+                toPorts: [
+                  {
+                    ports: [
+                      { port: "25565", protocol: "TCP" },
+                      { port: "25566", protocol: "TCP" },
+                      { port: "8211", protocol: "UDP" },
+                      { port: "27015", protocol: "UDP" },
+                    ],
+                  },
+                ],
+              },
+            ]
+          : [];
+
+      const manifest = {
+        apiVersion: "cilium.io/v2",
+        kind: "CiliumNetworkPolicy",
+        metadata: {
+          name: CNP_NAME,
+          namespace: TARGET_NS,
+          labels: {
+            "app.kubernetes.io/managed-by": "crowdsec-l4-bouncer",
+          },
+        },
+        spec: {
+          endpointSelector: {
+            matchExpressions: [
+              {
+                key: "app.kubernetes.io/name",
+                operator: "In",
+                values: ["infrared", "palworld"],
+              },
+            ],
+          },
+          ingressDeny,
+        },
+      };
+
+      if (existing.status === 404) {
+        const res = await k8sRequest("POST", apiBase, manifest);
+        if (res.status < 200 || res.status >= 300) {
+          throw new Error(`POST CNP HTTP ${res.status}: ${res.body.slice(0, 200)}`);
+        }
+        return "created";
+      }
+      if (existing.status >= 200 && existing.status < 300) {
+        const cur = JSON.parse(existing.body);
+        manifest.metadata.resourceVersion = cur.metadata.resourceVersion;
+        const res = await k8sRequest("PUT", `${apiBase}/${CNP_NAME}`, manifest);
+        if (res.status < 200 || res.status >= 300) {
+          throw new Error(`PUT CNP HTTP ${res.status}: ${res.body.slice(0, 200)}`);
+        }
+        return "updated";
+      }
+      throw new Error(`GET CNP HTTP ${existing.status}: ${existing.body.slice(0, 200)}`);
+    }
+
+    async function syncOnce() {
+      try {
+        const decisions = await fetchDecisions();
+        const localSet = new Set();
+        const capiSet = new Set();
+
+        for (const d of decisions) {
+          if (!d || typeof d.value !== "string") continue;
+          const cidr = parseIPv4(d.value);
+          if (!cidr) continue;
+          const origin = String(d.origin || "").toUpperCase();
+          if (origin === "CAPI" || origin === "LISTS") {
+            capiSet.add(cidr);
+          } else {
+            localSet.add(cidr);
+          }
+        }
+
+        const localSorted = [...localSet].sort();
+        const capiSorted = [...capiSet].filter((c) => !localSet.has(c)).sort();
+        const remaining = Math.max(0, MAX_CIDRS - localSorted.length);
+        const selected = [...localSorted, ...capiSorted.slice(0, remaining)].sort();
+        const hash = selected.join(",");
+
+        state.localBans = localSorted.length;
+        state.capiBans = Math.min(capiSorted.length, remaining);
+        state.activeBans = selected.length;
+        state.syncTotal += 1;
+        state.lastSyncEpoch = Math.floor(Date.now() / 1000);
+
+        if (hash !== state.lastHash || !state.healthy) {
+          const action = await reconcileCNP(selected);
+          state.lastHash = hash;
+          log(`${action} ${TARGET_NS}/${CNP_NAME} (${state.activeBans} CIDRs: ${state.localBans} local + ${state.capiBans} CAPI)`);
+        }
+        state.healthy = true;
+      } catch (err) {
+        state.syncErrors += 1;
+        log(`ERROR sync failed: ${err.message}`);
+      }
+    }
+
+    const server = http.createServer((req, res) => {
+      if (req.url === "/healthz") {
+        res.writeHead(state.healthy ? 200 : 503, { "Content-Type": "text/plain" });
+        res.end(state.healthy ? "ok\n" : "initializing\n");
+        return;
+      }
+      if (req.url === "/metrics") {
+        const body = [
+          "# HELP crowdsec_l4_bouncer_active_bans Active IPv4 CIDRs enforced in Cilium L4 ingressDeny.",
+          "# TYPE crowdsec_l4_bouncer_active_bans gauge",
+          `crowdsec_l4_bouncer_active_bans ${state.activeBans}`,
+          "# HELP crowdsec_l4_bouncer_local_bans Local CrowdSec/AppSec ban CIDRs enforced.",
+          "# TYPE crowdsec_l4_bouncer_local_bans gauge",
+          `crowdsec_l4_bouncer_local_bans ${state.localBans}`,
+          "# HELP crowdsec_l4_bouncer_capi_bans Community CAPI ban CIDRs enforced.",
+          "# TYPE crowdsec_l4_bouncer_capi_bans gauge",
+          `crowdsec_l4_bouncer_capi_bans ${state.capiBans}`,
+          "# HELP crowdsec_l4_bouncer_sync_total Total CrowdSec LAPI sync iterations.",
+          "# TYPE crowdsec_l4_bouncer_sync_total counter",
+          `crowdsec_l4_bouncer_sync_total ${state.syncTotal}`,
+          "# HELP crowdsec_l4_bouncer_sync_errors_total Total CrowdSec LAPI or k8s sync errors.",
+          "# TYPE crowdsec_l4_bouncer_sync_errors_total counter",
+          `crowdsec_l4_bouncer_sync_errors_total ${state.syncErrors}`,
+          "# HELP crowdsec_l4_bouncer_last_sync_timestamp_seconds Unix timestamp of last successful sync.",
+          "# TYPE crowdsec_l4_bouncer_last_sync_timestamp_seconds gauge",
+          `crowdsec_l4_bouncer_last_sync_timestamp_seconds ${state.lastSyncEpoch}`,
+          "",
+        ].join("\n");
+        res.writeHead(200, { "Content-Type": "text/plain; version=0.0.4; charset=utf-8" });
+        res.end(body);
+        return;
+      }
+      res.writeHead(404);
+      res.end("not found\n");
+    });
+
+    server.listen(METRICS_PORT, "0.0.0.0", () => {
+      log(`listening on :${METRICS_PORT}, polling ${LAPI_URL} every ${POLL_MS}ms (max ${MAX_CIDRS} CIDRs)`);
+      syncOnce();
+      setInterval(syncOnce, POLL_MS);
+    });
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: crowdsec-l4-bouncer
+  namespace: security
+  labels:
+    app.kubernetes.io/name: crowdsec-l4-bouncer
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: crowdsec-l4-bouncer
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: crowdsec-l4-bouncer
+    spec:
+      serviceAccountName: crowdsec-l4-bouncer
+      automountServiceAccountToken: true
+      hostUsers: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: bouncer
+          image: docker.io/library/node:24-alpine
+          command: ["node", "/app/bouncer.mjs"]
+          ports:
+            - name: metrics
+              containerPort: 8082
+          env:
+            - name: LAPI_URL
+              value: "http://crowdsec-service.security.svc.cluster.local:8080"
+            - name: BOUNCER_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: crowdsec-bouncer-secret
+                  key: BOUNCER_KEY
+            - name: TARGET_NAMESPACE
+              value: "game-servers"
+            - name: CNP_NAME
+              value: "crowdsec-l4-game-servers-ban"
+            - name: MAX_CIDRS
+              value: "500"
+            - name: POLL_INTERVAL_MS
+              value: "30000"
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 96Mi
+          volumeMounts:
+            - name: code
+              mountPath: /app
+              readOnly: true
+      volumes:
+        - name: code
+          configMap:
+            name: crowdsec-l4-bouncer-code
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: crowdsec-l4-bouncer
+  namespace: security
+  labels:
+    app.kubernetes.io/name: crowdsec-l4-bouncer
+spec:
+  selector:
+    app.kubernetes.io/name: crowdsec-l4-bouncer
+  ports:
+    - name: metrics
+      port: 8082
+      targetPort: metrics
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: crowdsec-l4-bouncer
+  namespace: security
+  labels:
+    release: monitoring
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: crowdsec-l4-bouncer
+  endpoints:
+    - port: metrics
+      interval: 30s

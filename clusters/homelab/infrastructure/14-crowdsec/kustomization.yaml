@@ -3,6 +3,7 @@ kind: Kustomization
 
 resources:
   - bouncer.yaml
+  - l4-bouncer.yaml
 
 helmCharts:
   - name: crowdsec
