@@ -63,7 +63,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: modded-mc
-          image: docker.io/itzg/minecraft-server:2026.11.0-java25@sha256:8d5080d8dcd0a2629c2e4f248678373a337a40537ad6ef2857c7dbcda6e3eadd
+          image: docker.io/itzg/minecraft-server:2026.12.1-java25@sha256:d71916ce6996a920963e385a9b48fb1888a96ca1c430e9a2290404f094d234c1
           ports:
             - name: minecraft
               containerPort: 25565
