@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- t3os menu: click t3os in the bar, right-click the desktop, or press Super+A. -->
+<openbox_menu xmlns="http://openbox.org/3.4/menu">
+  <menu id="root-menu" label="t3os" execute="t3os-space menu"/>
+</openbox_menu>

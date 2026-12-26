@@ -1,0 +1,7 @@
+! A dark terminal on every screen. /usr/local/lib/t3os/panel loads this.
+XTerm*background: #100f12
+XTerm*foreground: #ffffff
+XTerm*cursorColor: #e07a9f
+XTerm*faceName: Liberation Mono
+XTerm*faceSize: 12
+XTerm*saveLines: 10000

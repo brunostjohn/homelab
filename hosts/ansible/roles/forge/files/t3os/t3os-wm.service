@@ -1,0 +1,14 @@
+[Unit]
+Description=Forge agent screen window manager (openbox on :99)
+Wants=t3os-display.service
+After=t3os-display.service
+
+[Service]
+Environment=DISPLAY=:99
+ExecStartPre=/bin/sh -c 'for i in $(seq 1 100); do [ -S /tmp/.X11-unix/X99 ] && exit 0; sleep 0.2; done; exit 1'
+ExecStart=/usr/bin/openbox --config-file /etc/xdg/t3os/openbox-rc.xml
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

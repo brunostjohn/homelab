@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for forge AI agent CLI updates hourly
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

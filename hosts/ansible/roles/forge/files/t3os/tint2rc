@@ -1,0 +1,63 @@
+# t3os bar on the agent screens and the main screen: the t3os menu, the open
+# windows with their names, and the time. Agents read this bar in their screenshots.
+# It is at the bottom, so a point in a full-size app is the same point on the screen.
+# The seconds show if a screenshot is new.
+# The colors are also in /usr/local/share/themes/t3os/openbox-3/themerc.
+
+# Background 1: the bar.
+rounded = 0
+border_width = 0
+background_color = #100f12 100
+border_color = #100f12 0
+
+# Background 2: the window that gets the keyboard, with a pink line on top.
+rounded = 0
+border_width = 2
+border_sides = T
+background_color = #35323b 100
+border_color = #e07a9f 100
+
+panel_items = PTC
+panel_position = bottom center horizontal
+panel_size = 100% 28
+panel_margin = 0 0
+panel_padding = 0 0 0
+panel_background_id = 1
+panel_layer = top
+strut_policy = follow_size
+wm_menu = 1
+
+# The t3os menu: the agent screens, the browser and a terminal (the same as Super+A).
+button = new
+button_text = t3os
+button_font = Special Gothic Expanded One 15px
+button_font_color = #ffffff 100
+button_padding = 12 0
+button_background_id = 0
+button_lclick_command = xdotool key super+a
+
+# Names, not icons. A name can be 400 pixels wide, about 60 letters.
+taskbar_mode = single_desktop
+taskbar_padding = 0 0 0
+taskbar_background_id = 0
+taskbar_active_background_id = 0
+taskbar_name = 0
+task_icon = 0
+task_text = 1
+task_centered = 0
+task_maximum_size = 400 28
+task_padding = 14 0 0
+task_font = IBM Plex Sans Condensed, Medium 15px
+task_font_color = #a9a5b0 100
+task_active_font_color = #ffffff 100
+task_background_id = 0
+task_active_background_id = 2
+task_tooltip = 0
+mouse_left = toggle_iconify
+mouse_middle = close
+
+time1_format = %a %d %b  %H:%M:%S
+time1_font = IBM Plex Sans Condensed, Medium 15px
+clock_font_color = #d8d5dd 100
+clock_padding = 14 0
+clock_background_id = 0

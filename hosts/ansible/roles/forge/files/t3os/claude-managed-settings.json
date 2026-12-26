@@ -1,0 +1,18 @@
+{
+  "env": {
+    "BASH_ENV": "/usr/local/lib/t3os/agent-shell.sh",
+    "T3OS_AGENT": "claude"
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "case \"$CLAUDE_ENV_FILE\" in */session-env/*/sessionstart-hook-*.sh) echo '. /usr/local/lib/t3os/agent-shell.sh' >> \"$CLAUDE_ENV_FILE\" ;; esac"
+          }
+        ]
+      }
+    ]
+  }
+}

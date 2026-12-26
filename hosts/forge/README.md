@@ -5,8 +5,13 @@ Declarative, reproducible rebuild tooling for the **Option B ("Trusted Devbox")*
 ## Rebuild from Scratch
 ```bash
 just forge-create       # Creates & boots Ubuntu 24.04 cloud-init VM 110 on s1
-just hosts-apply forge  # Converges toolchains, Docker, Bazel, Tailscale, Rex, T3, Capy Dock, Devin, Komodo Periphery & unattended-upgrades via Ansible
+just hosts-apply forge  # Converges toolchains, Docker, Bazel, Tailscale, Rex, T3, Capy, Devin, Claude, Codex, Chrome/Playwright, t3os-space virtual screens + desktop MCP, Komodo Periphery & unattended-upgrades via Ansible
 ```
+
+## Agent Ergonomics (`t3os`-Inspired, Declarative)
+- **Unlocked sandboxes & limits**: `kernel.apparmor_restrict_unprivileged_userns=0` (Chrome/Electron/Playwright/T3 preview browser work without `--no-sandbox`), `inotify=524288`, `vm.max_map_count=1048576`, `nofile=65536/1048576`, `8 GiB` `/swapfile`, sleep disabled, `snapd` & `kdump-tools` purged.
+- **Per-session isolated virtual X11 screens (`t3os-space` + `desktop` MCP)**: Registered in both Claude Code and Codex; each agent session gets its own `Xvnc` + `Openbox` display inside a `systemd` slice capped at `6 GiB RAM + 1 GiB swap` (`t3os-space list`). View or take over any screen over Tailscale VNC (`vnc://forge:5999`, password in `~/.config/t3os/vnc-password` on `forge`).
+- **Auto-updating CLIs**: Hourly `forge-update-agents.timer` keeps `claude`, `codex`, `bun`, and `uv` fresh without interrupting running sessions.
 
 ## One-Time Interactive Auth After Rebuild
 ```bash

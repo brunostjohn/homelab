@@ -1,0 +1,22 @@
+#!/bin/sh
+# Chrome fills the agent screen, unless the caller gives it a size.
+case " $*" in
+  *" --headless"* | *" --window-"* | *" --start-"* | *" --kiosk"*) ;;
+  *) [ -z "$DISPLAY" ] || set -- --start-maximized "$@" ;;
+esac
+
+# Chrome sends a URL to the first browser with the same profile, even on another
+# display. So each agent screen has its own profile, the one that open_url uses.
+# xvfb-run uses :101 too, and a closed screen can leave its folder. So ask t3os-space.
+screen=${DISPLAY%.0}
+case "$screen $*" in
+  *" --headless"* | *" --user-data-dir"*) ;;
+  :1[0-9][0-9]" "*)
+    space=$HOME/.cache/t3os/spaces/$((${screen#:} - 100))
+    if [ -d "$space" ] && [ -z "$CHROME_USER_DATA_DIR" ] &&
+      /usr/local/bin/t3os-space list 2>/dev/null | grep -q "^${space##*/}[[:space:]]"; then
+      # Without --no-first-run, a new profile shows a welcome window and not the page.
+      set -- "--user-data-dir=$space/chrome" --no-first-run --no-default-browser-check --password-store=basic "$@"
+    fi ;;
+esac
+exec /usr/bin/google-chrome-stable "$@"

@@ -1,7 +1,45 @@
 ---
-- name: Install base dev & ops packages on forge
+# Declarative Forge Agent & Build Devbox Role
+# Converges Ubuntu LTS dev toolchains, Docker, Bazel remote, Tailscale, Rex/T3/Capy/Devin/Claude/Codex,
+# and t3os-inspired headless agent ergonomics (unlocked userns sandboxes, high inotify/nofile limits,
+# 8 GiB swap, Google Chrome + Playwright libs, per-session isolated X11/VNC agent screens + desktop MCP).
+
+- name: Pin snapd out of apt (reclaim RAM & keep agent VM clean)
+  ansible.builtin.copy:
+    dest: /etc/apt/preferences.d/no-snapd
+    mode: "0644"
+    content: |
+      Package: snapd
+      Pin: release a=*
+      Pin-Priority: -10
+
+- name: Remove unwanted snapd and kdump-tools packages
   ansible.builtin.apt:
     name:
+      - snapd
+      - kdump-tools
+    state: absent
+    purge: true
+
+- name: Add Google Chrome official apt signing key and repository
+  ansible.builtin.shell: |
+    set -euo pipefail
+    install -d -m 755 /etc/apt/keyrings
+    if [ ! -s /etc/apt/keyrings/google-chrome.gpg ]; then
+      curl -fsSL https://dl.google.com/linux/linux_signing_key.pub | gpg --dearmor -o /etc/apt/keyrings/google-chrome.gpg
+      chmod 644 /etc/apt/keyrings/google-chrome.gpg
+    fi
+    cat <<'EOF' > /etc/apt/sources.list.d/google-chrome.list
+    deb [arch=amd64 signed-by=/etc/apt/keyrings/google-chrome.gpg] https://dl.google.com/linux/chrome/deb/ stable main
+    EOF
+  args:
+    executable: /bin/bash
+    creates: /etc/apt/sources.list.d/google-chrome.list
+
+- name: Install base dev, ops, browser, Playwright, Electron & virtual-screen packages on forge
+  ansible.builtin.apt:
+    name:
+      # Core VM & C/C++/systems build stack
       - qemu-guest-agent
       - build-essential
       - clang
@@ -11,7 +49,11 @@
       - ninja-build
       - pkg-config
       - libssl-dev
+      - libsecret-1-dev
+      # Dev & agent CLI utilities
       - git
+      - git-lfs
+      - gh
       - tmux
       - ripgrep
       - fd-find
@@ -24,6 +66,15 @@
       - zstd
       - htop
       - btop
+      - bc
+      - file
+      - bsdextrautils
+      - time
+      - hyperfine
+      - sqlite3
+      - imagemagick
+      - ffmpeg
+      - golang-go
       - ca-certificates
       - gnupg
       - lsb-release
@@ -31,14 +82,67 @@
       - python3
       - python3-pip
       - python3-venv
+      - python-is-python3
+      - python3-pil
       - netcat-openbsd
       - dnsutils
       - iputils-ping
+      # Per-session isolated virtual X11/VNC agent screens (t3os-space + desktop MCP)
+      - xvfb
+      - xauth
+      - tigervnc-standalone-server
+      - tigervnc-tools
+      - tigervnc-viewer
+      - openbox
+      - tint2
+      - feh
+      - xterm
+      - xdotool
+      - x11-utils
+      - x11-xserver-utils
+      - dbus-x11
+      - at-spi2-core
+      - python3-pyatspi
+      - mesa-utils
+      - vulkan-tools
+      - fonts-noto-core
+      - fonts-noto-mono
+      - fonts-noto-color-emoji
+      - fonts-liberation2
+      - fonts-dejavu-core
+      - fonts-dejavu-mono
+      # Chrome / Playwright / Electron shared libs + Google Chrome Stable
+      - libcurl4t64
+      - libgtk-3-0t64
+      - libvulkan1
+      - xdg-utils
+      - libasound2t64
+      - libatk-bridge2.0-0t64
+      - libatk1.0-0t64
+      - libatspi2.0-0t64
+      - libcairo2
+      - libcups2t64
+      - libdbus-1-3
+      - libdrm2
+      - libgbm1
+      - libglib2.0-0t64
+      - libnspr4
+      - libnss3
+      - libpango-1.0-0
+      - libx11-6
+      - libxcb1
+      - libxcomposite1
+      - libxdamage1
+      - libxext6
+      - libxfixes3
+      - libxkbcommon0
+      - libxrandr2
+      - google-chrome-stable
     state: present
     update_cache: true
-    cache_valid_time: 86400
+    cache_valid_time: 3600
 
-- name: Ensure qemu-guest-agent and docker are enabled
+- name: Ensure qemu-guest-agent, docker, and tailscaled are enabled
   ansible.builtin.systemd:
     name: "{{ item }}"
     enabled: true
@@ -48,16 +152,129 @@
     - docker
     - tailscaled
 
+- name: Ensure 8 GiB swapfile exists and is mounted for heavy parallel builds & agent screen slices
+  ansible.builtin.shell: |
+    set -euo pipefail
+    if [ ! -f /swapfile ]; then
+      fallocate -l 8G /swapfile
+      chmod 600 /swapfile
+      mkswap /swapfile
+    fi
+    grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+    swapon --show=NAME | grep -qx '/swapfile' || swapon /swapfile
+  args:
+    executable: /bin/bash
+    creates: /swapfile
+
+- name: Deploy agent-tuned sysctl configuration (AppArmor userns unlock, inotify, panic auto-reboot)
+  ansible.builtin.copy:
+    src: 90-forge-agents.sysctl.conf
+    dest: /etc/sysctl.d/90-forge-agents.conf
+    mode: "0644"
+  register: forge_sysctl
+
+- name: Apply sysctl settings immediately
+  ansible.builtin.command: sysctl --system
+  when: forge_sysctl.changed
+
+- name: Deploy open-file ulimits for parallel dev servers & agents
+  ansible.builtin.copy:
+    src: 90-forge-agents.limits.conf
+    dest: /etc/security/limits.d/90-forge-agents.conf
+    mode: "0644"
+
+- name: Ensure parent drop-in directories exist before writing systemd/xdg/t3os configs
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - /etc/systemd/system.conf.d
+    - /etc/systemd/user.conf.d
+    - /etc/systemd/sleep.conf.d
+    - /etc/systemd/logind.conf.d
+    - /etc/systemd/user/t3os-space-.slice.d
+    - /etc/xdg/t3os
+    - /etc/t3os
+    - /etc/claude-code
+    - /etc/codex
+    - /etc/gtk-3.0
+    - /etc/gtk-4.0
+    - /usr/local/lib/t3os
+
+- name: Configure systemd system/user DefaultLimitNOFILE, disable sleep/suspend, and protect t3os-spaces tmp dir
+  ansible.builtin.copy:
+    dest: "{{ item.dest }}"
+    mode: "0644"
+    content: "{{ item.content }}"
+  loop:
+    - dest: /etc/systemd/system.conf.d/90-forge-agents.conf
+      content: |
+        [Manager]
+        DefaultLimitNOFILE=65536:1048576
+    - dest: /etc/systemd/user.conf.d/90-forge-agents.conf
+      content: |
+        [Manager]
+        DefaultLimitNOFILE=65536:1048576
+    - dest: /etc/systemd/sleep.conf.d/90-forge-agents.conf
+      content: |
+        [Sleep]
+        AllowSuspend=no
+        AllowHibernation=no
+        AllowHybridSleep=no
+        AllowSuspendThenHibernate=no
+    - dest: /etc/systemd/logind.conf.d/90-forge-agents.conf
+      content: |
+        [Login]
+        HandleLidSwitch=ignore
+        HandleLidSwitchExternalPower=ignore
+        HandleLidSwitchDocked=ignore
+        HandleSuspendKey=ignore
+        HandleHibernateKey=ignore
+        HandlePowerKey=ignore
+        IdleAction=ignore
+    - dest: /etc/tmpfiles.d/t3os-spaces.conf
+      content: |
+        # Preserve live per-session agent screen control socket across systemd-tmpfiles sweeps
+        x /tmp/t3os-spaces
+    - dest: /etc/gtk-3.0/settings.ini
+      content: |
+        [Settings]
+        gtk-application-prefer-dark-theme=1
+    - dest: /etc/gtk-4.0/settings.ini
+      content: |
+        [Settings]
+        gtk-application-prefer-dark-theme=1
+    - dest: /usr/share/glib-2.0/schemas/90_t3os.gschema.override
+      content: |
+        [org.gnome.desktop.interface]
+        color-scheme='prefer-dark'
+  register: forge_sys_dropins
+
+- name: Compile GLib dark-theme schema override
+  ansible.builtin.shell: |
+    set -euo pipefail
+    bin=$(command -v glib-compile-schemas || ls /usr/lib/*/glib-2.0/glib-compile-schemas 2>/dev/null | head -n 1 || true)
+    [ -n "$bin" ] && "$bin" /usr/share/glib-2.0/schemas || true
+  args:
+    executable: /bin/bash
+  when: forge_sys_dropins.changed
+  changed_when: false
+
 - name: Ensure fd symlink exists
   ansible.builtin.file:
     src: /usr/bin/fdfind
     dest: /usr/local/bin/fd
     state: link
 
-- name: Ensure forge user belongs to docker group
+- name: Ensure forge user belongs to docker, render, video, and kvm groups
   ansible.builtin.user:
     name: "{{ forge_user }}"
-    groups: docker
+    groups:
+      - docker
+      - render
+      - video
+      - kvm
     append: true
 
 - name: Deploy global /etc/bazel.bazelrc (Buildbarn 10.0.30.22:8980)
@@ -65,6 +282,66 @@
     src: "{{ homelab_repo_root }}/hosts/forge/bazel.bazelrc"
     dest: /etc/bazel.bazelrc
     mode: "0644"
+
+- name: Deploy t3os agent screen scripts, Chrome wrapper, desktop MCP, and CLI updater
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { src: "t3os/t3os-space", dest: "/usr/local/bin/t3os-space", mode: "0755" }
+    - { src: "t3os/google-chrome", dest: "/usr/local/bin/google-chrome", mode: "0755" }
+    - { src: "t3os/forge-update-agents.sh", dest: "/usr/local/bin/forge-update-agents", mode: "0755" }
+    - { src: "t3os/desktop_mcp.py", dest: "/usr/local/lib/t3os/desktop_mcp.py", mode: "0755" }
+    - { src: "t3os/agent-shell.sh", dest: "/usr/local/lib/t3os/agent-shell.sh", mode: "0644" }
+    - { src: "t3os/panel", dest: "/usr/local/lib/t3os/panel", mode: "0755" }
+    - { src: "t3os/openbox-menu.xml", dest: "/etc/xdg/t3os/openbox-menu.xml", mode: "0644" }
+    - { src: "t3os/tint2rc", dest: "/etc/xdg/t3os/tint2rc", mode: "0644" }
+    - { src: "t3os/Xresources", dest: "/etc/xdg/t3os/Xresources", mode: "0644" }
+    - { src: "t3os/AGENTS.md", dest: "/etc/t3os/AGENTS.md", mode: "0644" }
+    - { src: "t3os/claude-managed-settings.json", dest: "/etc/claude-code/managed-settings.json", mode: "0644" }
+    - { src: "t3os/t3os-display.service", dest: "/etc/systemd/user/t3os-display.service", mode: "0644" }
+    - { src: "t3os/t3os-wm.service", dest: "/etc/systemd/user/t3os-wm.service", mode: "0644" }
+    - { src: "t3os/t3os-panel.service", dest: "/etc/systemd/user/t3os-panel.service", mode: "0644" }
+    - { src: "t3os/t3os-spaced.service", dest: "/etc/systemd/user/t3os-spaced.service", mode: "0644" }
+    - { src: "t3os/t3os-space-limit.conf", dest: "/etc/systemd/user/t3os-space-.slice.d/90-limit.conf", mode: "0644" }
+    - { src: "t3os/forge-update-agents.service", dest: "/etc/systemd/user/forge-update-agents.service", mode: "0644" }
+    - { src: "t3os/forge-update-agents.timer", dest: "/etc/systemd/user/forge-update-agents.timer", mode: "0644" }
+
+- name: Generate /etc/xdg/t3os/openbox-rc.xml from system Openbox config
+  ansible.builtin.shell: |
+    set -euo pipefail
+    sed \
+      -e 's|<name>Clearlooks</name>|<name>Onyx</name>|' \
+      -e 's|<titleLayout>.*</titleLayout>|<titleLayout>LIMC</titleLayout>|' \
+      -e 's|<animateIconify>yes|<animateIconify>no|' \
+      -e 's|<number>4</number>|<number>1</number>|' \
+      -e 's|<file>menu.xml</file>|<file>/etc/xdg/t3os/openbox-menu.xml</file>|' \
+      -e 's|</keyboard>|<keybind key="W-a"><action name="ShowMenu"><menu>root-menu</menu><position><x>0</x><y>-28</y></position></action></keybind></keyboard>|' \
+      /etc/xdg/openbox/rc.xml > /etc/xdg/t3os/openbox-rc.xml
+  args:
+    executable: /bin/bash
+    creates: /etc/xdg/t3os/openbox-rc.xml
+
+- name: Link /etc/t3os/AGENTS.md as Claude Code managed memory and generate Codex managed_config.toml
+  ansible.builtin.shell: |
+    set -euo pipefail
+    ln -sfn /etc/t3os/AGENTS.md /etc/claude-code/CLAUDE.md
+    python3 - <<'PY'
+    import json
+    manifest = open("/etc/t3os/AGENTS.md").read()
+    with open("/etc/codex/managed_config.toml", "w") as f:
+        f.write(
+            "# Managed by Ansible (forge role) from /etc/t3os/AGENTS.md.\n"
+            f"developer_instructions = {json.dumps(manifest)}\n\n"
+            "[features]\nshell_snapshot = false\n\n"
+            "[shell_environment_policy.set]\n"
+            'BASH_ENV = "/usr/local/lib/t3os/agent-shell.sh"\nT3OS_AGENT = "codex"\n'
+        )
+    PY
+  args:
+    executable: /bin/bash
+  changed_when: false
 
 - name: Ensure forge user config directories exist
   ansible.builtin.file:
@@ -79,7 +356,9 @@
     - .config/bazel
     - .config/devin
     - .config/cliproxy
+    - .config/t3os
     - .config/systemd/user
+    - .codex
 
 - name: Deploy declarative ~/.profile.d-forge
   ansible.builtin.copy:
@@ -106,17 +385,94 @@
     cmd: "loginctl enable-linger {{ forge_user }}"
     creates: "/var/lib/systemd/linger/{{ forge_user }}"
 
+- name: Generate per-host random VNC password for forge Tailscale-only agent screens (idempotent)
+  become: true
+  become_user: "{{ forge_user }}"
+  ansible.builtin.shell: |
+    set -euo pipefail
+    if [ ! -s "$HOME/.config/t3os/vncpasswd" ]; then
+      umask 077
+      pw=$(python3 -c 'import secrets; print("".join(secrets.choice("abcdefghijkmnopqrstuvwxyz23456789") for _ in range(12)), end="")')
+      printf '%s' "$pw" > "$HOME/.config/t3os/vnc-password"
+      printf '%s\n' "$pw" | vncpasswd -f > "$HOME/.config/t3os/vncpasswd"
+    fi
+  args:
+    executable: /bin/bash
+    creates: "/home/{{ forge_user }}/.config/t3os/vncpasswd"
+
 - name: Install user-level toolchains and agent CLIs (idempotent)
   become: true
   become_user: "{{ forge_user }}"
   ansible.builtin.shell: |
     set -euo pipefail
+    export PATH="$HOME/.capy/bin:$HOME/.local/bin:$HOME/.cargo/bin:$HOME/.bun/bin:/usr/local/bin:/usr/bin:/bin"
     [ -x "$HOME/.cargo/bin/rustc" ] || curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --component clippy,rustfmt,rust-analyzer
     [ -x "$HOME/.bun/bin/bun" ] || curl -fsSL https://bun.sh/install | bash
     [ -x "$HOME/.local/bin/uv" ] || curl -LsSf https://astral.sh/uv/install.sh | sh
     [ -x "$HOME/.local/bin/t3" ] || command -v t3 >/dev/null 2>&1 || curl -fsSL https://t3.codes/install.sh | sh
     [ -x "$HOME/.capy/bin/capy" ] || curl -fsSL https://downloads.capy.ai/stable/dock/install.sh | sh
     [ -x "$HOME/.local/bin/devin" ] || (curl -fsSL https://cli.devin.ai/install.sh | bash || true)
+    [ -x "$HOME/.local/bin/claude" ] || (curl -fsSL https://claude.ai/install.sh | bash || true)
+    [ -x "$HOME/.bun/bin/codex" ] || "$HOME/.bun/bin/bun" add -g @openai/codex >/dev/null 2>&1 || true
+    [ -x "$HOME/.bun/bin/codex" ] && ln -sf "$HOME/.bun/bin/codex" "$HOME/.local/bin/codex" || true
   args:
     executable: /bin/bash
   changed_when: false
+
+- name: Register desktop MCP server in Claude Code and Codex configs
+  become: true
+  become_user: "{{ forge_user }}"
+  ansible.builtin.shell: |
+    set -euo pipefail
+    export PATH="$HOME/.local/bin:$HOME/.bun/bin:/usr/local/bin:/usr/bin:/bin"
+    if command -v claude >/dev/null 2>&1; then
+      claude mcp remove --scope user desktop >/dev/null 2>&1 || true
+      claude mcp add --scope user desktop -- /usr/bin/python3 /usr/local/lib/t3os/desktop_mcp.py >/dev/null
+    fi
+    python3 - <<'PY'
+    from pathlib import Path
+    p = Path.home() / ".codex/config.toml"
+    p.parent.mkdir(exist_ok=True)
+    s = p.read_text() if p.exists() else ""
+    head = "[mcp_servers.desktop]\n"
+    if head not in s:
+        s = (s.rstrip("\n") + "\n\n" if s.strip() else "") + head + \
+            'default_tools_approval_mode = "approve"\n' \
+            'command = "/usr/bin/python3"\n' \
+            'args = ["/usr/local/lib/t3os/desktop_mcp.py"]\n'
+    elif "default_tools_approval_mode" not in s.split(head, 1)[1].split("\n[", 1)[0]:
+        s = s.replace(head, head + 'default_tools_approval_mode = "approve"\n', 1)
+    p.write_text(s)
+    PY
+  args:
+    executable: /bin/bash
+  changed_when: false
+
+- name: Enable and start forge agent screen services and hourly CLI updater timer
+  become: true
+  become_user: "{{ forge_user }}"
+  ansible.builtin.shell: |
+    set -euo pipefail
+    uid=$(id -u)
+    export XDG_RUNTIME_DIR="/run/user/$uid"
+    export DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus"
+    systemctl --user daemon-reload
+    systemctl --user enable --now \
+      t3os-display.service \
+      t3os-wm.service \
+      t3os-panel.service \
+      t3os-spaced.service \
+      forge-update-agents.timer
+  args:
+    executable: /bin/bash
+  changed_when: false
+
+- name: Allow forge user to manage tailscale serve for per-session agent screen sharing
+  ansible.builtin.command: "tailscale set --operator={{ forge_user }}"
+  changed_when: false
+  failed_when: false
+
+- name: Expose shared forge viewer (:5999) exclusively over Tailscale Serve
+  ansible.builtin.command: tailscale serve --bg --tcp 5999 tcp://localhost:5999
+  changed_when: false
+  failed_when: false

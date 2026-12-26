@@ -1,0 +1,11 @@
+# Shared viewer virtual X display on :99 (localhost VNC :5999, exposed only via tailscale serve)
+[Unit]
+Description=Forge shared agent screen (Xvnc :99)
+
+[Service]
+ExecStart=/bin/sh -c 'gpu=$(ls /dev/dri/renderD* 2>/dev/null | head -n 1); exec /usr/bin/Xvnc :99 -geometry 1440x900 -depth 24 -localhost -rfbport 5999 -SecurityTypes VncAuth -PasswordFile %h/.config/t3os/vncpasswd -AlwaysShared -desktop %H ${gpu:+-rendernode $gpu}'
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

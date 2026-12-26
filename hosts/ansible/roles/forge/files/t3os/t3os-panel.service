@@ -1,0 +1,13 @@
+[Unit]
+Description=Forge main screen panel (tint2 on :99)
+Wants=t3os-wm.service
+After=t3os-wm.service
+
+[Service]
+Environment=DISPLAY=:99
+ExecStart=/usr/local/lib/t3os/panel main
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

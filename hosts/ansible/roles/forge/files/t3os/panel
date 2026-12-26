@@ -1,0 +1,15 @@
+#!/bin/sh
+# Lightweight dark desktop backdrop + tint2 bar for forge agent screens (adapted from t3os)
+set -e
+conf="$HOME/.config/t3os"
+cache="$HOME/.cache/t3os"
+mkdir -p "$cache"
+xrdb -nocpp -merge /etc/xdg/t3os/Xresources || true
+
+if [ -s "$conf/wallpaper.png" ]; then
+  feh --no-fehbg --bg-fill "$conf/wallpaper.png" || true
+else
+  xsetroot -solid "#18171c" || true
+fi
+
+exec tint2 -c /etc/xdg/t3os/tint2rc

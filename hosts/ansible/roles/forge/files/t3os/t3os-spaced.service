@@ -1,0 +1,12 @@
+[Unit]
+Description=Forge per-session agent screens daemon (t3os-space)
+Wants=t3os-wm.service
+After=t3os-wm.service
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/local/bin/t3os-space daemon
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

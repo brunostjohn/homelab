@@ -1,0 +1,7 @@
+[Unit]
+Description=Update forge AI agent CLIs (Claude Code, Codex, Bun, uv)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/forge-update-agents
+TimeoutStartSec=10min
