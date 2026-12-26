@@ -220,7 +220,7 @@ spec:
       containers:
         - name: meilisearch
           # Pinned to v1.11.3 to match existing /meili_data schema (held from auto-merge in renovate.json)
-          image: docker.io/getmeili/meilisearch:v1.11.3
+          image: docker.io/getmeili/meilisearch:v1.60.2@sha256:b157ba34b1b66bd0a9bfe88a67b50bcd75048a33eea23d5b3a421b42de9fcc64
           ports:
             - name: http
               containerPort: 7700
