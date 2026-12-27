@@ -25,7 +25,7 @@ spec:
       restartPolicy: Never
       containers:
       - name: migrate
-        image: ghcr.io/elie222/rakazo/app@sha256:766409a39fb279487fec99fe51815cefff0daef6fe10d8bc5e58362c5b7a0df7
+        image: ghcr.io/elie222/rakazo/app@sha256:0e6acae8941188697a2f26eae440637f3db2f15d744cd007a6212df7b072d691
         workingDir: "/app/apps/api"
         command:
         - node
