@@ -55,7 +55,12 @@ spec:
             - name: TZ
               value: Europe/Dublin
           readinessProbe:
-            httpGet: {path: /ping, port: http}
+            httpGet:
+              path: /ping
+              port: http
+              httpHeaders:
+                - name: Host
+                  value: radarr.zefirsroyal.cloud
             periodSeconds: 15
           resources:
             requests:
