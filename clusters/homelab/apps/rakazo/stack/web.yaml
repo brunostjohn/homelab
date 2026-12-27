@@ -31,7 +31,7 @@ spec:
           sizeLimit: 1Gi
       containers:
       - name: web
-        image: ghcr.io/elie222/rakazo/app@sha256:0e6acae8941188697a2f26eae440637f3db2f15d744cd007a6212df7b072d691
+        image: ghcr.io/elie222/rakazo/app@sha256:5c7a671b2869eeb36deca4250944e7e9ed2f297bbe187d9c64670ce0ddf3f299
         imagePullPolicy: IfNotPresent
         workingDir: "/app/apps/web"
         securityContext:
