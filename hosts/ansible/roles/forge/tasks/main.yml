@@ -598,11 +598,53 @@
               )
           )
       agy_cfg_path.write_text(json.dumps(agy_cfg, indent=2) + "\n")
+
+      # 5. T3 Code (~/.t3/userdata/settings.json): route Antigravity ACP provider through CLIProxy
+      # T3 strips inherited GEMINI_API_KEY unless authMethod == "gemini-api-key" with config.apiKey,
+      # and passes GOOGLE_GEMINI_BASE_URL straight through to `agy acp`.
+      # Writing the host-local apiKey inline lets T3's startup migration move it into
+      # ~/.t3/userdata/secrets/provider-config-YW50aWdyYXZpdHk-YW50aWdyYXZpdHk-YXBpS2V5.bin
+      # and redact settings.json back to "••••••".
+      import hashlib
+      t3_settings_path = home / ".t3/userdata/settings.json"
+      t3_secret_file = home / ".t3/userdata/secrets/provider-config-YW50aWdyYXZpdHk-YW50aWdyYXZpdHk-YXBpS2V5.bin"
+      t3_key_fp_path = home / ".config/cliproxy/.t3-antigravity-key.sha256"
+      if api_key and t3_settings_path.parent.exists():
+          t3_cfg = json.loads(t3_settings_path.read_text()) if t3_settings_path.exists() and t3_settings_path.read_text().strip() else dict()
+          orig_t3 = json.dumps(t3_cfg, sort_keys=True)
+          pi = t3_cfg.setdefault("providerInstances", dict())
+          ag = pi.setdefault("antigravity", dict(driver="antigravity", displayName="Antigravity", enabled=True, usageAccess="allowed"))
+          ag["driver"] = "antigravity"
+          ag.setdefault("displayName", "Antigravity")
+          ag["enabled"] = True
+          ag.setdefault("usageAccess", "allowed")
+          ag_cfg = ag.setdefault("config", dict())
+          key_fp = hashlib.sha256(api_key.encode()).hexdigest()
+          prev_fp = t3_key_fp_path.read_text().strip() if t3_key_fp_path.exists() else ""
+          needs_key = (
+              ag_cfg.get("authMethod") != "gemini-api-key"
+              or not t3_secret_file.exists()
+              or ag_cfg.get("apiKey") != "\u2022\u2022\u2022\u2022\u2022\u2022"
+              or prev_fp != key_fp
+          )
+          ag_cfg["authMethod"] = "gemini-api-key"
+          if needs_key:
+              ag_cfg["apiKey"] = api_key
+          ag_env = [e for e in ag.get("environment", []) if isinstance(e, dict) and e.get("name") != "GOOGLE_GEMINI_BASE_URL"]
+          ag_env.append(dict(name="GOOGLE_GEMINI_BASE_URL", value=proxy_base, sensitive=False))
+          ag["environment"] = ag_env
+          if json.dumps(t3_cfg, sort_keys=True) != orig_t3:
+              t3_settings_path.write_text(json.dumps(t3_cfg, indent=2) + "\n")
+              os.chmod(t3_settings_path, 0o600)
+              t3_key_fp_path.write_text(key_fp + "\n")
+              os.chmod(t3_key_fp_path, 0o600)
+              print("T3_SETTINGS_CHANGED=1")
       PY
     executable: /bin/bash
-  changed_when: false
+  register: forge_cliproxy_cfg
+  changed_when: "'T3_SETTINGS_CHANGED=1' in forge_cliproxy_cfg.stdout"
 
-- name: Reload systemd user environment and restart agent daemons if cliproxy systemd.env is present
+- name: Reload systemd user environment and restart t3code if Antigravity CLIProxy settings changed
   become: true
   become_user: "{{ forge_user }}"
   ansible.builtin.shell: |
@@ -615,6 +657,9 @@
       while IFS='=' read -r k v; do
         [ -n "$k" ] && systemctl --user set-environment "$k=$v"
       done < "$HOME/.config/cliproxy/systemd.env"
+    fi
+    if [ "{{ '1' if forge_cliproxy_cfg.changed else '0' }}" = "1" ] && systemctl --user is-active --quiet t3code.service; then
+      systemctl --user restart t3code.service
     fi
   args:
     executable: /bin/bash
