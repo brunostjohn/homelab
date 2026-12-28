@@ -1,7 +1,7 @@
 name: rakazo
 services:
   supervisor:
-    image: ghcr.io/elie222/rakazo/app@sha256:97b49790636d0826b5288ebfa82abd9dfc89120a9565e9590b534e2e3f0926bc
+    image: ghcr.io/elie222/rakazo/app@sha256:eed3255f49200a356299dd4552d275f44742bacd41aa42bc3b586c359dfddfb3
     command: [pnpm, --filter, "@rakazo/sandbox-supervisor", start]
     restart: unless-stopped
     init: true
@@ -44,7 +44,7 @@ services:
         max-file: "3"
   # Stock supervisor discovers this service and joins it to isolated computer networks.
   web:
-    image: ghcr.io/elie222/rakazo/app@sha256:97b49790636d0826b5288ebfa82abd9dfc89120a9565e9590b534e2e3f0926bc
+    image: ghcr.io/elie222/rakazo/app@sha256:eed3255f49200a356299dd4552d275f44742bacd41aa42bc3b586c359dfddfb3
     working_dir: /app/apps/web
     command: [node_modules/.bin/vite, preview, --host, 0.0.0.0, --port, "5173"]
     restart: unless-stopped
