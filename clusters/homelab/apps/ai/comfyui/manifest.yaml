@@ -1,5 +1,73 @@
 # ComfyUI (on-demand replicas: 0, GPU on t4, PriorityClass homelab-batch, local-path 60Gi, comfy.zefirsroyal.cloud)
 ---
+# Compatibility shim for NVIDIA Pascal (sm_61) pinned to PyTorch 2.5.1+cu121:
+# comfy-kitchen >= 0.2.x uses PEP 585 generic annotations (list[int], list[bool]) in @torch.library.custom_op,
+# which torch.library.infer_schema only added native support for in PyTorch 2.7+.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: comfyui-pascal-torch-shim
+  namespace: ai
+data:
+  sitecustomize.py: |
+    import inspect, sys, types, typing
+
+    def _normalize_annotation(ann):
+        if ann is inspect.Parameter.empty or ann is None:
+            return ann
+        if isinstance(ann, types.GenericAlias):
+            origin = ann.__origin__
+            args = tuple(_normalize_annotation(a) for a in ann.__args__)
+            if origin is list:
+                return typing.List[args[0]] if len(args) == 1 else typing.List
+            if origin is dict and len(args) == 2:
+                return typing.Dict[args[0], args[1]]
+            if origin is tuple:
+                return typing.Tuple[args]
+            if origin is set and len(args) == 1:
+                return typing.Set[args[0]]
+            return ann
+        if isinstance(ann, types.UnionType):
+            args = tuple(_normalize_annotation(a) for a in ann.__args__)
+            return typing.Union[args]
+        origin = typing.get_origin(ann)
+        if origin is not None and hasattr(ann, "__args__"):
+            args = tuple(_normalize_annotation(a) for a in ann.__args__)
+            if origin is typing.Union:
+                return typing.Union[args]
+            if origin is list and len(args) == 1:
+                return typing.List[args[0]]
+        return ann
+
+    def _patch_torch_library():
+        if not any("main.py" in a for a in sys.argv):
+            return
+        try:
+            import torch.library as tl
+        except Exception:
+            return
+        orig = getattr(tl, "infer_schema", None)
+        if orig is None or getattr(orig, "_pascal_shimmed", False):
+            return
+
+        def _wrapped_infer_schema(prototype_function, /, *args, **kwargs):
+            anns = getattr(prototype_function, "__annotations__", None)
+            if anns:
+                patched = {k: _normalize_annotation(v) for k, v in anns.items()}
+                if patched != anns:
+                    prototype_function.__annotations__ = patched
+            return orig(prototype_function, *args, **kwargs)
+
+        _wrapped_infer_schema._pascal_shimmed = True
+        tl.infer_schema = _wrapped_infer_schema
+        try:
+            import torch._library.infer_schema as tlis
+            tlis.infer_schema = _wrapped_infer_schema
+        except Exception:
+            pass
+
+    _patch_torch_library()
+---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -55,6 +123,8 @@ spec:
               value: "true"
             - name: CLI_ARGS
               value: ""
+            - name: PYTHONPATH
+              value: "/patches"
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -71,10 +141,16 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /app
+            - name: pascal-shim
+              mountPath: /patches
+              readOnly: true
       volumes:
         - name: data
           persistentVolumeClaim:
             claimName: comfyui-data
+        - name: pascal-shim
+          configMap:
+            name: comfyui-pascal-torch-shim
 ---
 apiVersion: v1
 kind: Service

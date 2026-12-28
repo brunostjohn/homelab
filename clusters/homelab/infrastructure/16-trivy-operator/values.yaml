@@ -1,13 +1,41 @@
 trivy:
+  # ClientServer mode with builtInTrivyServer eliminates shared emptyDir BoltDB flock deadlocks
+  # on multi-container scan pods in Trivy v0.77+ and cuts CPU/DB download overhead dramatically.
+  mode: ClientServer
   ignoreUnfixed: true
   severity: HIGH,CRITICAL
+  storageClassEnabled: true
+  storageClassName: local-path
+  storageSize: 2Gi
   resources:
     requests:
       cpu: 100m
       memory: 256Mi
     limits:
       memory: 1Gi
+  server:
+    resources:
+      requests:
+        cpu: 100m
+        memory: 512Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi
+    podSecurityContext:
+      runAsUser: 65534
+      runAsNonRoot: true
+      fsGroup: 65534
+      seccompProfile:
+        type: RuntimeDefault
+    securityContext:
+      privileged: false
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop:
+          - ALL
 operator:
+  builtInTrivyServer: true
   scanJobsConcurrentLimit: 2
   vulnerabilityScannerEnabled: true
   sbomGenerationEnabled: false
