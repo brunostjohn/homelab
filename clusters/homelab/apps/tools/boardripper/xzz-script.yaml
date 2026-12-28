@@ -430,6 +430,8 @@ data:
             if stat.S_ISLNK(ledger_stat.st_mode) or not stat.S_ISREG(ledger_stat.st_mode):
                 raise SyncError("accepted pin ledger is not a regular file")
             pinned = state.setdefault("pinned_hashes", {})
+            trust_upstream = bool(getattr(self.args, "trust_upstream", False))
+            latest_pins: dict[str, tuple[dict[str, Any], float]] = {}
             try:
                 with self.accepted_pins_path.open("r", encoding="utf-8") as fh:
                     for line in fh:
@@ -438,9 +440,12 @@ data:
                             path = validate_remote_path(item["path"])
                             md5 = str(item["md5"]).lower()
                             size = int(item["size"])
+                            accepted_at = float(item.get("accepted_at", 0) or 0)
                             if MD5_RE.fullmatch(md5) and size >= 0:
                                 pin = {"md5": md5, "size": size}
-                                if path in pinned and pinned[path] != pin:
+                                if trust_upstream:
+                                    latest_pins[path] = (pin, accepted_at)
+                                elif path in pinned and pinned[path] != pin:
                                     self.report["errors"].append({"kind": "accepted_pin_conflict", "path": path})
                                 else:
                                     pinned[path] = pin
@@ -448,6 +453,11 @@ data:
                             continue
             except OSError as exc:
                 raise SyncError("could not read accepted pin ledger") from exc
+            if trust_upstream and latest_pins:
+                state_updated = float(state.get("updated_at", 0) or 0)
+                for path, (pin, accepted_at) in latest_pins.items():
+                    if path not in pinned or accepted_at >= state_updated:
+                        pinned[path] = pin
 
         def bootstrap_or_load(self) -> dict[str, Any]:
             if self.state_path.exists():
@@ -734,7 +744,7 @@ data:
 
         def _refresh_after_changes(self, state: dict[str, Any]) -> None:
             changed = any(
-                isinstance(item, dict) and item.get("action") in {"download", "repair"}
+                isinstance(item, dict) and item.get("action") in {"download", "repair", "update"}
                 for item in self.report["actions"]
             )
             pending = state.get("refresh_pending")
@@ -782,15 +792,19 @@ data:
             baseline_count = int(state.get("baseline_count", 0))
             if len(manifest) < baseline_count * (1.0 - self.args.catalog_drop_fraction):
                 raise FrozenError("remote catalog dropped beyond safety threshold")
+            trust_upstream = bool(getattr(self.args, "trust_upstream", False))
             pinned = state["pinned_hashes"]
             changed = {p: hashes[p] for p in set(pinned).intersection(hashes) if hashes[p] != pinned[p]}
             mass_threshold = max(self.args.mass_change_min, int(max(1, len(pinned)) * self.args.mass_change_fraction))
-            if len(changed) >= mass_threshold:
+            if len(changed) >= mass_threshold and not trust_upstream:
                 raise FrozenError("abnormal mass hash changes; sync frozen")
             self.report.update({"manifest_count": len(manifest), "hash_count": len(hashes), "changed_hashes": sorted(changed)})
             self.report["actions"].append({"action": "metadata_ok", "manifest_count": len(manifest), "hash_count": len(hashes), "ignored_hash_extras": len(hash_extras)})
             if changed:
-                self.report["errors"].append({"kind": "review_hash_changes", "paths": sorted(changed)})
+                if trust_upstream:
+                    self.report["actions"].append({"action": "upstream_hash_changes", "count": len(changed)})
+                else:
+                    self.report["errors"].append({"kind": "review_hash_changes", "paths": sorted(changed)})
 
             cache = state.setdefault("verified_cache", {})
             baseline_set = set(state.get("baseline_manifest", []))
@@ -820,8 +834,8 @@ data:
                     if expected is None:
                         self.report["warnings"].append({"kind": "missing_remote_hash", "path": path})
                         continue
-                    # An existing pinned path whose remote hash moved is review-only.
-                    if path in changed:
+                    # An existing pinned path whose remote hash moved is review-only unless --trust-upstream.
+                    if path in changed and not trust_upstream:
                         self.report["errors"].append({"kind": "changed_remote_hash", "path": path, "pinned": pinned_expected, "remote": expected})
                         continue
                     if not local_exists:
@@ -835,12 +849,16 @@ data:
                                     cache[alias["local_path"]] = {**alias_fp, "md5": expected["md5"]}
                                     self.report["actions"].append({"action": "alias_used", "path": path, "local_path": alias["local_path"]})
                                     continue
-                                self.report["errors"].append({"kind": "alias_review", "path": path, "local_path": alias.get("local_path")})
-                                continue
+                                if not trust_upstream:
+                                    self.report["errors"].append({"kind": "alias_review", "path": path, "local_path": alias.get("local_path")})
+                                    continue
+                                state.get("aliases", {}).pop(path, None)
                             except (KeyError, SyncError):
-                                self.report["errors"].append({"kind": "alias_review", "path": path})
-                                continue
-                        if path in baseline_set and pinned_expected is None:
+                                if not trust_upstream:
+                                    self.report["errors"].append({"kind": "alias_review", "path": path})
+                                    continue
+                                state.get("aliases", {}).pop(path, None)
+                        if path in baseline_set and pinned_expected is None and not trust_upstream:
                             self.report["warnings"].append({"kind": "untrusted_baseline_hash", "path": path})
                             continue
                         self.files_used += 1
@@ -867,7 +885,7 @@ data:
                                 # A newly catalogued path is accepted only after
                                 # this run verified its complete transfer.  It is
                                 # then pinned so a later remote hash change is
-                                # quarantined for review like every other path.
+                                # tracked accurately.
                                 self._maybe_checkpoint(state, cache, len(manifest))
                                 self.report["actions"].append({"action": "verified", "path": path, "source": "download"})
                                 self.report["actions"].append({"action": "download", "path": path, "size": expected["size"]})
@@ -876,7 +894,7 @@ data:
                         else:
                             self.report["actions"].append({"action": "would_download", "path": path, "size": expected["size"]})
                         continue
-                    if pinned_expected is None:
+                    if pinned_expected is None and not trust_upstream:
                         self.report["warnings"].append({"kind": "unverifiable_existing_file", "path": path})
                         continue
                     fp = stat_fingerprint(destination)
@@ -893,10 +911,14 @@ data:
                         cache[path] = {**fp, "md5": local_md5, "size": local_size}
                         self._maybe_checkpoint(state, cache, len(manifest))
                     if local_md5 == expected["md5"] and fp["size"] == expected["size"]:
+                        if trust_upstream and (pinned_expected is None or pinned_expected.get("md5") != expected["md5"] or pinned_expected.get("size") != expected["size"]):
+                            self._append_accepted_pin(path, expected)
+                            pinned[path] = {"md5": expected["md5"], "size": expected["size"]}
+                            self._maybe_checkpoint(state, cache, len(manifest))
                         self.report["actions"].append({"action": "verified", "path": path})
                         continue
-                    # Existing repairs are permitted only for hash-pinned paths.
-                    if pinned_expected.get("md5") != expected["md5"] or pinned_expected.get("size") != expected["size"]:
+                    # Existing repairs are permitted only for hash-pinned paths unless --trust-upstream.
+                    if not trust_upstream and (pinned_expected is None or pinned_expected.get("md5") != expected["md5"] or pinned_expected.get("size") != expected["size"]):
                         self.report["errors"].append({"kind": "review_unpinned_existing_mismatch", "path": path})
                         continue
                     if self.args.apply:
@@ -905,12 +927,22 @@ data:
                         backup = self._backup_existing(destination, path)
                         try:
                             self._overwrite_existing(destination, temp, expected_md5=expected["md5"], backup_path=backup)
+                            if trust_upstream:
+                                self._append_accepted_pin(path, expected)
+                                pinned[path] = {"md5": expected["md5"], "size": expected["size"]}
+                                backup.unlink(missing_ok=True)
+                            new_fp = stat_fingerprint(destination)
+                            cache[path] = {**new_fp, "md5": expected["md5"], "size": int(expected["size"])}
                             self._maybe_checkpoint(state, cache, len(manifest))
-                            self.report["actions"].append({"action": "repair", "path": path, "backup": str(backup)})
+                            action_name = "update" if path in changed else "repair"
+                            entry: dict[str, Any] = {"action": action_name, "path": path, "size": int(expected["size"])}
+                            if not trust_upstream:
+                                entry["backup"] = str(backup)
+                            self.report["actions"].append(entry)
                         finally:
                             temp.unlink(missing_ok=True)
                     else:
-                        self.report["actions"].append({"action": "would_repair", "path": path, "size": expected["size"]})
+                        self.report["actions"].append({"action": "would_update" if path in changed else "would_repair", "path": path, "size": expected["size"]})
                 except SyncError as exc:
                     self.report["errors"].append({"kind": "path_error", "path": path, "message": str(exc)})
                     self._checkpoint(state, cache, len(manifest))
@@ -940,6 +972,8 @@ data:
         p.add_argument("--boardripper-url", default=os.environ.get("BOARDRIPPER_URL"),
                        help="exact BoardRipper refresh hook URL")
         p.add_argument("--apply", action="store_true", help="enable downloads and repairs")
+        p.add_argument("--trust-upstream", action="store_true",
+                       help="trust upstream hash changes and replace existing local files in-place")
         p.add_argument("--max-files", type=int, default=100)
         p.add_argument("--max-checks", type=int, default=100,
                        help="maximum uncached local file hashes this run (cache hits are free)")

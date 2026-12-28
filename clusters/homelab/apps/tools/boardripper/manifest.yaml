@@ -205,6 +205,7 @@ spec:
               command: ["python", "-u", "/scripts/xzz_sync.py"]
               args:
                 - --apply
+                - --trust-upstream
                 - --max-checks
                 - "200000"
                 - --max-files
