@@ -101,7 +101,7 @@ spec:
             - name: tmp
               mountPath: /tmp
         - name: exporter
-          image: docker.io/msroest/sabnzbd_exporter@sha256:8404e51064aca68c533f3f56827c054f8eac3bad8066827e904c1769a15366ab
+          image: docker.io/msroest/sabnzbd_exporter@sha256:383260b8807d570810807134d610a37847518ac635e1fb72550dfb8577490583
           ports:
             - name: metrics
               containerPort: 9387
