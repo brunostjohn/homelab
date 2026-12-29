@@ -68,7 +68,7 @@ spec:
         homelab.zefirsroyal.cloud/storage-piraeus: "true"
       containers:
         - name: stirling-pdf
-          image: docker.io/stirlingtools/stirling-pdf:3.3.0
+          image: docker.io/stirlingtools/stirling-pdf:3.6.3@sha256:140fb187a1a4d6b3fc2d10713c24c52eced6f0898743ce277a77d14ca57d8667
           ports:
             - name: http
               containerPort: 8080
