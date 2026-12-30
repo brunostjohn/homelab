@@ -25,7 +25,7 @@ spec:
           type: RuntimeDefault
       initContainers:
         - name: bootstrap-config
-          image: eceasy/cli-proxy-api:v8.1.40@sha256:700a7be55fe090f152c3fb3ddd94f5ce14474797534c9c611fdbc93e6993f915
+          image: eceasy/cli-proxy-api:v8.1.41@sha256:46474397d01c8c1e982a252e4abda1def7bd07f4f342629dc9d8c4b9a71b1155
           command:
             - sh
             - -ec
@@ -54,7 +54,7 @@ spec:
               mountPath: /bootstrap
       containers:
         - name: proxy
-          image: eceasy/cli-proxy-api:v8.1.40@sha256:700a7be55fe090f152c3fb3ddd94f5ce14474797534c9c611fdbc93e6993f915
+          image: eceasy/cli-proxy-api:v8.1.41@sha256:46474397d01c8c1e982a252e4abda1def7bd07f4f342629dc9d8c4b9a71b1155
           env:
             - name: PGSTORE_DSN
               valueFrom:
