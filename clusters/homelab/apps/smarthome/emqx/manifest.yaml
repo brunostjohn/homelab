@@ -236,7 +236,7 @@ spec:
       containers:
         - name: emqx
           # Pinned to 5.8.8 (last Apache-2.0 OSS multi-node EMQX release; 5.9+ enforces SINGLE_NODE_LICENSE)
-          image: docker.io/emqx/emqx:5.8.8
+          image: docker.io/emqx/emqx:5.8.9@sha256:35b46f7aa7a0d51f3959e4344221ac5ec7f948b03e43099286b6c40a07bb393b
           lifecycle:
             preStop:
               exec:
